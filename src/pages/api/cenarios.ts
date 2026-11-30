@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { acervoApi, type DocumentoAcervo } from '@/entities/acervo';
+import { ORDENACAO_PADRAO, enviosApi } from '@/entities/envios';
 import { listaApi } from '@/entities/exigencias';
-import { tipoDocumentoApi } from '@/entities/tipoDocumento';
+import { tipoDocumentoApi, type DadosCriacaoDefinicao, type FaixaScore } from '@/entities/tipoDocumento';
 import { fornecedorApi } from '@/entities/fornecedor';
 import { obraApi } from '@/entities/obra';
 import { pendenciasApi } from '@/entities/pendencias';
@@ -28,11 +29,13 @@ export class SemDado extends Error {}
 // ——— Dados de apoio, buscados na própria API (servem para o mock e para a API real) ———
 
 const GUID_INEXISTENTE = 'ffffffff-ffff-4fff-bfff-ffffffffffff';
+/** A /_api prova o contrato da rota. A obra da barra não entra nessas buscas de apoio. */
+const SEM_OBRA = { ignorarFiltroObra: true } as const;
 const qualquer = z.unknown();
 
 let empresas: string[] | null = null;
 async function idsEmpresas(): Promise<string[]> {
-  empresas ??= (await fornecedorApi.listar({ porPagina: 50 })).itens.map((f) => f.id);
+  empresas ??= (await fornecedorApi.listar({ porPagina: 50 }, undefined, SEM_OBRA)).itens.map((f) => f.id);
   return empresas;
 }
 
@@ -45,7 +48,7 @@ async function primeiraEmpresa(): Promise<string> {
 /** Procura, nas empresas, um documento do acervo que satisfaça a condição. */
 async function acharDocumento(cond: (d: DocumentoAcervo, escopo: 'empresa' | 'funcionario') => boolean, oque: string) {
   for (const empresa of await idsEmpresas()) {
-    const grupos = await acervoApi.listar(empresa);
+    const grupos = await acervoApi.listar(empresa, {}, undefined, SEM_OBRA);
     for (const g of grupos) {
       const doc = g.documentos.find((d) => cond(d, g.escopo));
       if (doc) return { empresa, doc };
@@ -86,8 +89,15 @@ const E = `${PREFIXO}/enterprises`;
 // ——— Vínculo empresa ↔ obra: pares buscados na própria API ———
 
 async function primeiraObra(): Promise<string> {
-  const id = (await obraApi.listar({ porPagina: 50 })).itens[0]?.id;
+  const id = (await obraApi.listar({ porPagina: 50 }, undefined, SEM_OBRA)).itens[0]?.id;
   if (!id) throw new SemDado(t.semDado('obra'));
+  return id;
+}
+
+/** Primeira obra que o painel lista — tem exigência vigente em aberto. */
+async function obraComPendencia(): Promise<string> {
+  const id = (await pendenciasApi.painel(undefined, SEM_OBRA))[0]?.obraId;
+  if (!id) throw new SemDado(t.semDado('obra com pendência'));
   return id;
 }
 
@@ -99,11 +109,22 @@ async function vinculoExistente(): Promise<{ obraId: string; fornecedorId: strin
   return { obraId, fornecedorId };
 }
 
+/** Primeiro documento do primeiro envio da empresa já vinculada à primeira obra. */
+async function primeiroDocumentoDeEnvio(): Promise<string> {
+  const { obraId, fornecedorId } = await vinculoExistente();
+  const pagina = await enviosApi.daEmpresa(obraId, fornecedorId, ORDENACAO_PADRAO);
+  const envio = pagina.itens[0];
+  if (!envio) throw new SemDado(t.semDado('envio de formulário'));
+  const documento = (await enviosApi.documentos(envio.id))[0];
+  if (!documento) throw new SemDado(t.semDado('documento de envio'));
+  return documento.id;
+}
+
 /** Uma empresa ativa que ainda não está na primeira obra. */
 async function vinculoLivre(): Promise<{ obraId: string; fornecedorId: string }> {
   const obraId = await primeiraObra();
   const naObra = new Set((await fornecedorApi.listar({ obraIds: [obraId], porPagina: 50 })).itens.map((f) => f.id));
-  const livre = (await fornecedorApi.listar({ bloqueado: false, porPagina: 50 })).itens.find((f) => !naObra.has(f.id));
+  const livre = (await fornecedorApi.listar({ bloqueado: false, porPagina: 50 }, undefined, SEM_OBRA)).itens.find((f) => !naObra.has(f.id));
   if (!livre) throw new SemDado(t.semDado('empresa ativa fora da obra'));
   return { obraId, fornecedorId: livre.id };
 }
@@ -116,26 +137,26 @@ const W = `${PREFIXO}/workflow`;
 const LISTA_INEXISTENTE = 999999;
 
 async function primeiroTipoDoc() {
-  const d = (await tipoDocumentoApi.listar({ porPagina: 50 })).itens[0];
+  const d = (await tipoDocumentoApi.listar({ porPagina: 50 }, undefined, SEM_OBRA)).itens[0];
   if (!d) throw new SemDado(t.semDado('tipo de documento'));
   return d;
 }
 
 async function doisTiposDoc() {
-  const [a, b] = (await tipoDocumentoApi.listar({ porPagina: 50 })).itens;
+  const [a, b] = (await tipoDocumentoApi.listar({ porPagina: 50 }, undefined, SEM_OBRA)).itens;
   if (!a || !b) throw new SemDado(t.semDado('dois tipos de documento'));
   return [a, b] as const;
 }
 
 async function primeiraLista() {
-  const l = (await listaApi.listar({ porPagina: 50 })).itens[0];
+  const l = (await listaApi.listar({ porPagina: 50 }, undefined, SEM_OBRA)).itens[0];
   if (!l) throw new SemDado(t.semDado('lista de exigências'));
   return l;
 }
 
 /** Uma obra que já usa alguma lista (para os 409 do vínculo). */
 async function obraComLista() {
-  for (const o of (await obraApi.listar({ porPagina: 50 })).itens) {
+  for (const o of (await obraApi.listar({ porPagina: 50 }, undefined, SEM_OBRA)).itens) {
     const listas = await listaApi.daObra(o.id);
     if (listas[0]) return { obraId: o.id, lista: listas[0] };
   }
@@ -145,6 +166,33 @@ async function obraComLista() {
 let sequencia = 0;
 /** Nome de teste único: a API real não tem exclusão, então tudo que for criado fica marcado como teste. */
 const marca = () => `TESTE /_api ${new Date().toISOString().slice(0, 19)} #${++sequencia}`;
+
+/** Faixas válidas dos cinco status: 0,20 de largura, sem a borda se repetir. */
+const FAIXAS_VALIDAS: readonly FaixaScore[] = [
+  { statusId: 1, min: 0, max: 0.19 },
+  { statusId: 2, min: 0.2, max: 0.39 },
+  { statusId: 3, min: 0.4, max: 0.59 },
+  { statusId: 4, min: 0.6, max: 0.79 },
+  { statusId: 5, min: 0.8, max: 1 },
+];
+
+function exemploPdf(): File {
+  return new File(['modelo de documento'], 'modelo.pdf', { type: 'application/pdf' });
+}
+
+function novoTipo(parcial: Partial<DadosCriacaoDefinicao> = {}): DadosCriacaoDefinicao {
+  return {
+    nome: marca(),
+    descricao: '',
+    tamanhoMaxBytes: 1048576,
+    reaproveitavel: false,
+    validadeDias: null,
+    formatoIds: [1],
+    exemplos: [exemploPdf()],
+    faixas: FAIXAS_VALIDAS,
+    ...parcial,
+  };
+}
 
 export const ROTAS: readonly Rota[] = [
   { chave: 'health', metodo: 'GET', caminho: '/health', cenarios: [{ chave: 'ok', executar: () => verificarSaude() }] },
@@ -257,32 +305,31 @@ export const ROTAS: readonly Rota[] = [
         chave: 'vinculoCriado',
         executar: async () => {
           const v = await vinculoLivre();
-          const r = await obraApi.vincularFornecedor(v.obraId, { fornecedorId: v.fornecedorId, prazoDias: 30 });
-          await obraApi.desvincularFornecedor(v.obraId, v.fornecedorId);
-          return r;
+          await obraApi.vincularFornecedor(v.obraId, { fornecedorId: v.fornecedorId });
+          return obraApi.desvincularFornecedor(v.obraId, v.fornecedorId);
         },
       },
       { chave: 'v400', executar: async () => http.json('POST', VINCULO(await primeiraObra()), qualquer, { body: {} }) },
-      { chave: 'obraInexistente', executar: async () => obraApi.vincularFornecedor(GUID_INEXISTENTE, { fornecedorId: (await vinculoLivre()).fornecedorId, prazoDias: 30 }) },
-      { chave: 'empresaInexistente', executar: async () => obraApi.vincularFornecedor(await primeiraObra(), { fornecedorId: GUID_INEXISTENTE, prazoDias: 30 }) },
+      { chave: 'obraInexistente', executar: async () => obraApi.vincularFornecedor(GUID_INEXISTENTE, { fornecedorId: (await vinculoLivre()).fornecedorId }) },
+      { chave: 'empresaInexistente', executar: async () => obraApi.vincularFornecedor(await primeiraObra(), { fornecedorId: GUID_INEXISTENTE }) },
       {
         chave: 'jaNaObra',
         executar: async () => {
           const v = await vinculoExistente();
-          return obraApi.vincularFornecedor(v.obraId, { fornecedorId: v.fornecedorId, prazoDias: 30 });
+          return obraApi.vincularFornecedor(v.obraId, { fornecedorId: v.fornecedorId });
         },
       },
       {
         chave: 'empresaInativa',
         executar: async () => {
           const obraId = await primeiraObra();
-          const bloqueada = (await fornecedorApi.listar({ bloqueado: true, porPagina: 50 })).itens[0];
+          const bloqueada = (await fornecedorApi.listar({ bloqueado: true, porPagina: 50 }, undefined, SEM_OBRA)).itens[0];
           if (!bloqueada) throw new SemDado(t.semDado('empresa bloqueada'));
-          return obraApi.vincularFornecedor(obraId, { fornecedorId: bloqueada.id, prazoDias: 30 });
+          return obraApi.vincularFornecedor(obraId, { fornecedorId: bloqueada.id });
         },
       },
-      // O [Range(1, 9999)] do request dá 400 antes; o 422 do domínio só sai forçado no mock.
-      { chave: 'prazoInvalido', forcar: 'INVALID_LIMIT_EXPIRES_DAYS', executar: async () => obraApi.vincularFornecedor(await primeiraObra(), { fornecedorId: GUID_INEXISTENTE, prazoDias: 30 }) },
+      // O [Range] do item de workflowVersions dá 400 antes; o 422 do domínio só sai forçado no mock.
+      { chave: 'prazoInvalido', forcar: 'INVALID_LIMIT_EXPIRES_DAYS', executar: async () => obraApi.vincularFornecedor(await primeiraObra(), { fornecedorId: GUID_INEXISTENTE }) },
       { chave: 'v404SemCorpo', executar: () => http.json('POST', VINCULO('abc'), qualquer, { body: {} }) },
     ],
   },
@@ -295,7 +342,7 @@ export const ROTAS: readonly Rota[] = [
         chave: 'vinculoRemovido',
         executar: async () => {
           const v = await vinculoLivre();
-          await obraApi.vincularFornecedor(v.obraId, { fornecedorId: v.fornecedorId, prazoDias: 30 });
+          await obraApi.vincularFornecedor(v.obraId, { fornecedorId: v.fornecedorId });
           return obraApi.desvincularFornecedor(v.obraId, v.fornecedorId);
         },
       },
@@ -313,6 +360,12 @@ export const ROTAS: readonly Rota[] = [
     metodo: 'GET',
     caminho: `${W}/document-formats`,
     cenarios: [{ chave: 'ok', executar: () => tipoDocumentoApi.listarFormatos() }],
+  },
+  {
+    chave: 'statusScore',
+    metodo: 'GET',
+    caminho: `${W}/score-statuses`,
+    cenarios: [{ chave: 'ok', executar: () => tipoDocumentoApi.listarStatusScore() }],
   },
   {
     chave: 'tiposDoc',
@@ -340,17 +393,17 @@ export const ROTAS: readonly Rota[] = [
     cenarios: [
       {
         chave: 'criadoGrava',
-        executar: () => tipoDocumentoApi.criar({ nome: marca(), descricao: 'Criado pela /_api', tamanhoMaxBytes: 1048576, reaproveitavel: false, validadeDias: 30, formatoIds: [1] }),
+        executar: () => tipoDocumentoApi.criar(novoTipo({ descricao: 'Criado pela /_api', validadeDias: 30 })),
       },
       { chave: 'v400', executar: () => http.json('POST', `${W}/document-definitions`, qualquer, { body: {} }) },
       {
         chave: 'nomeRepetido',
-        executar: async () => tipoDocumentoApi.criar({ nome: (await primeiroTipoDoc()).nome, descricao: '', tamanhoMaxBytes: 1000, reaproveitavel: false, validadeDias: null, formatoIds: [1] }),
+        executar: async () => tipoDocumentoApi.criar(novoTipo({ nome: (await primeiroTipoDoc()).nome, descricao: '', tamanhoMaxBytes: 1000 })),
       },
-      { chave: 'tamanhoInvalido', executar: () => tipoDocumentoApi.criar({ nome: marca(), descricao: '', tamanhoMaxBytes: 0, reaproveitavel: false, validadeDias: null, formatoIds: [1] }) },
-      { chave: 'validadeInvalida', executar: () => tipoDocumentoApi.criar({ nome: marca(), descricao: '', tamanhoMaxBytes: 1000, reaproveitavel: false, validadeDias: 0, formatoIds: [1] }) },
-      { chave: 'formatosObrigatorios', executar: () => tipoDocumentoApi.criar({ nome: marca(), descricao: '', tamanhoMaxBytes: 1000, reaproveitavel: false, validadeDias: null, formatoIds: [0] }) },
-      { chave: 'formatoInexistente', executar: () => tipoDocumentoApi.criar({ nome: marca(), descricao: '', tamanhoMaxBytes: 1000, reaproveitavel: false, validadeDias: null, formatoIds: [99] }) },
+      { chave: 'tamanhoInvalido', executar: () => tipoDocumentoApi.criar(novoTipo({ tamanhoMaxBytes: 0 })) },
+      { chave: 'validadeInvalida', executar: () => tipoDocumentoApi.criar(novoTipo({ validadeDias: 0, tamanhoMaxBytes: 1000 })) },
+      { chave: 'formatosObrigatorios', executar: () => tipoDocumentoApi.criar(novoTipo({ formatoIds: [0], tamanhoMaxBytes: 1000 })) },
+      { chave: 'formatoInexistente', executar: () => tipoDocumentoApi.criar(novoTipo({ formatoIds: [99], tamanhoMaxBytes: 1000 })) },
     ],
   },
   {
@@ -501,6 +554,134 @@ export const ROTAS: readonly Rota[] = [
     ],
   },
   {
+    chave: 'workflowsEmpresa',
+    metodo: 'GET',
+    caminho: `${W}/constructions/{constructionId}/enterprises/{enterpriseId}/workflows`,
+    cenarios: [
+      { chave: 'ok', executar: async () => listaApi.daEmpresaNaObra(await primeiraObra(), await primeiraEmpresa()) },
+      { chave: 'obraInexistente', executar: async () => listaApi.daEmpresaNaObra(GUID_INEXISTENTE, await primeiraEmpresa()) },
+      { chave: 'empresaInexistente', executar: async () => listaApi.daEmpresaNaObra(await primeiraObra(), GUID_INEXISTENTE) },
+    ],
+  },
+  {
+    chave: 'enviosEmpresa',
+    metodo: 'GET',
+    caminho: `${W}/constructions/{constructionId}/enterprises/{enterpriseId}/submissions`,
+    cenarios: [
+      {
+        chave: 'ok',
+        executar: async () => {
+          const { obraId, fornecedorId } = await vinculoExistente();
+          return enviosApi.daEmpresa(obraId, fornecedorId, ORDENACAO_PADRAO);
+        },
+      },
+      {
+        chave: 'semEnvio',
+        executar: async () => {
+          const { obraId, fornecedorId } = await vinculoLivre();
+          return enviosApi.daEmpresa(obraId, fornecedorId, ORDENACAO_PADRAO);
+        },
+      },
+      { chave: 'obraInexistente', executar: async () => enviosApi.daEmpresa(GUID_INEXISTENTE, await primeiraEmpresa(), ORDENACAO_PADRAO) },
+      { chave: 'empresaInexistente', executar: async () => enviosApi.daEmpresa(await primeiraObra(), GUID_INEXISTENTE, ORDENACAO_PADRAO) },
+      { chave: 'v404SemCorpo', executar: async () => http.json('GET', `${W}/constructions/abc/enterprises/${await primeiraEmpresa()}/submissions`, qualquer) },
+      {
+        chave: 'pageSize',
+        executar: async () => http.json('GET', `${W}/constructions/${await primeiraObra()}/enterprises/${await primeiraEmpresa()}/submissions`, qualquer, { query: { limit: 0 } }),
+      },
+      {
+        chave: 'cursorInvalido',
+        executar: async () => http.json('GET', `${W}/constructions/${await primeiraObra()}/enterprises/${await primeiraEmpresa()}/submissions`, qualquer, { query: { cursor: '' } }),
+      },
+      {
+        chave: 'cursorOutraOrdem',
+        executar: async () => {
+          const { obraId, fornecedorId } = await vinculoExistente();
+          const pagina = await enviosApi.daEmpresa(obraId, fornecedorId, ORDENACAO_PADRAO);
+          if (!pagina.proximoCursor) throw new SemDado(t.semDado('segunda página de envios'));
+          return http.json('GET', `${W}/constructions/${obraId}/enterprises/${fornecedorId}/submissions`, qualquer, {
+            query: { sortBy: 'CreatedAt', sortDirection: 'Desc', cursor: pagina.proximoCursor },
+          });
+        },
+      },
+    ],
+  },
+  {
+    chave: 'documentosEnvio',
+    metodo: 'GET',
+    caminho: `${W}/submissions/{workflowSubmissionId}/documents`,
+    cenarios: [
+      {
+        chave: 'ok',
+        executar: async () => {
+          const { obraId, fornecedorId } = await vinculoExistente();
+          const pagina = await enviosApi.daEmpresa(obraId, fornecedorId, ORDENACAO_PADRAO);
+          const envio = pagina.itens[0];
+          if (!envio) throw new SemDado(t.semDado('envio de formulário'));
+          return enviosApi.documentos(envio.id);
+        },
+      },
+      { chave: 'envioInexistente', executar: () => enviosApi.documentos(GUID_INEXISTENTE) },
+      { chave: 'v404SemCorpo', executar: () => http.json('GET', `${W}/submissions/abc/documents`, qualquer) },
+    ],
+  },
+  {
+    chave: 'versoesDocumento',
+    metodo: 'GET',
+    caminho: `${W}/document-submissions/{documentSubmissionId}/versions`,
+    cenarios: [
+      {
+        chave: 'ok',
+        executar: async () => {
+          const documentoId = await primeiroDocumentoDeEnvio();
+          const primeira = await enviosApi.versoes(documentoId);
+          if (!primeira.proximoCursor) throw new SemDado(t.semDado('segunda página de versões'));
+          const segunda = await enviosApi.versoes(documentoId, primeira.proximoCursor);
+          return { primeira, segunda };
+        },
+      },
+      { chave: 'documentoInexistente', executar: () => enviosApi.versoes(GUID_INEXISTENTE) },
+      {
+        chave: 'semVersoes',
+        executar: async () => {
+          const documentoId = await primeiroDocumentoDeEnvio();
+          if (!documentoId.startsWith('d1')) throw new SemDado(t.semDado('documento d1 do mock'));
+          return enviosApi.versoes(documentoId.replace(/^d1/, 'd0'));
+        },
+      },
+      {
+        chave: 'pageSize',
+        executar: async () => http.json('GET', `${W}/document-submissions/${await primeiroDocumentoDeEnvio()}/versions`, qualquer, { query: { limit: 0 } }),
+      },
+      {
+        chave: 'cursorInvalido',
+        executar: async () => http.json('GET', `${W}/document-submissions/${await primeiroDocumentoDeEnvio()}/versions`, qualquer, { query: { cursor: '' } }),
+      },
+      { chave: 'v404SemCorpo', executar: () => http.json('GET', `${W}/document-submissions/abc/versions`, qualquer) },
+    ],
+  },
+  {
+    chave: 'arquivoVersao',
+    metodo: 'GET',
+    caminho: `${PREFIXO}/document-submission-versions/{documentSubmissionVersionId}/file`,
+    cenarios: [
+      {
+        chave: 'ok',
+        executar: async () => {
+          const { obraId, fornecedorId } = await vinculoExistente();
+          const pagina = await enviosApi.daEmpresa(obraId, fornecedorId, ORDENACAO_PADRAO);
+          const envio = pagina.itens[0];
+          if (!envio) throw new SemDado(t.semDado('envio de formulário'));
+          const documentos = await enviosApi.documentos(envio.id);
+          const versaoId = documentos.find((documento) => documento.versaoId)?.versaoId;
+          if (!versaoId) throw new SemDado(t.semDado('versão de documento'));
+          return enviosApi.arquivo(versaoId);
+        },
+      },
+      { chave: 'versaoInexistente', executar: () => enviosApi.arquivo(GUID_INEXISTENTE) },
+    ],
+  },
+  {
     chave: 'listaVincularObra',
     metodo: 'POST',
     caminho: `${W}/constructions/{constructionId}/workflows`,
@@ -519,8 +700,8 @@ export const ROTAS: readonly Rota[] = [
         chave: 'tipoNaObra',
         executar: async () => {
           // Uma obra com lista de um tipo e outra lista do mesmo tipo que ela não usa.
-          const todas = (await listaApi.listar({ porPagina: 50 })).itens;
-          for (const o of (await obraApi.listar({ porPagina: 50 })).itens) {
+          const todas = (await listaApi.listar({ porPagina: 50 }, undefined, SEM_OBRA)).itens;
+          for (const o of (await obraApi.listar({ porPagina: 50 }, undefined, SEM_OBRA)).itens) {
             for (const usada of await listaApi.daObra(o.id)) {
               const outra = todas.find((l) => l.tipo === usada.tipo && l.id !== usada.id);
               if (outra) return listaApi.vincularAObra(o.id, outra.id, 30);
@@ -536,13 +717,14 @@ export const ROTAS: readonly Rota[] = [
     metodo: 'GET',
     caminho: `${E}/{enterpriseId}/archive`,
     cenarios: [
-      { chave: 'ok', executar: async () => acervoApi.listar((await docQualquer()).empresa) },
+      { chave: 'ok', executar: async () => acervoApi.listar((await docQualquer()).empresa, {}, undefined, SEM_OBRA) },
       {
         chave: 'filtros',
-        executar: async () => acervoApi.listar((await acharDocumento((_d, e) => e === 'funcionario', 'documento de funcionário')).empresa, { escopo: 'funcionario', status: 'aprovado' }),
+        executar: async () =>
+          acervoApi.listar((await acharDocumento((_d, e) => e === 'funcionario', 'documento de funcionário')).empresa, { escopo: 'funcionario', status: 'aprovado' }, undefined, SEM_OBRA),
       },
       { chave: 'v400', executar: async () => http.json('GET', `${E}/${await primeiraEmpresa()}/archive`, qualquer, { query: { status: 'Aprovado' } }) },
-      { chave: 'v404', executar: () => acervoApi.listar(GUID_INEXISTENTE) },
+      { chave: 'v404', executar: () => acervoApi.listar(GUID_INEXISTENTE, {}, undefined, SEM_OBRA) },
     ],
   },
   {
@@ -576,7 +758,7 @@ export const ROTAS: readonly Rota[] = [
         chave: 'ok',
         executar: async () => {
           const { empresa } = await docQualquer();
-          const ids = (await acervoApi.listar(empresa)).flatMap((g) => g.documentos.map((d) => d.id)).slice(0, 5);
+          const ids = (await acervoApi.listar(empresa, {}, undefined, SEM_OBRA)).flatMap((g) => g.documentos.map((d) => d.id)).slice(0, 5);
           return acervoApi.baixarEmLote(empresa, ids);
         },
       },
@@ -593,6 +775,16 @@ export const ROTAS: readonly Rota[] = [
     ],
   },
   { chave: 'painel', metodo: 'GET', caminho: `${PREFIXO}/pending-panel`, cenarios: [{ chave: 'ok', executar: () => pendenciasApi.painel() }] },
+  {
+    chave: 'painelObra',
+    metodo: 'GET',
+    caminho: `${PREFIXO}/pending-panel/constructions/{constructionId}`,
+    cenarios: [
+      { chave: 'ok', executar: async () => pendenciasApi.daObra(await obraComPendencia()) },
+      { chave: 'filtros', executar: async () => pendenciasApi.daObra(await obraComPendencia(), ['pendente', 'vencida']) },
+      { chave: 'v404', executar: () => pendenciasApi.daObra(GUID_INEXISTENTE) },
+    ],
+  },
   {
     chave: 'postergar',
     metodo: 'POST',

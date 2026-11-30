@@ -14,7 +14,7 @@ const t = strings.pages.obra;
 export function ObraPage() {
   const { id = '' } = useParams();
   const query = useObra(id);
-  const todos = useFornecedoresApi();
+  const todos = useFornecedoresApi({ semFiltroGlobal: true });
   const [vinculando, setVinculando] = useState(false);
   const [desvinculando, setDesvinculando] = useState<AlvoDesvinculo | null>(null);
   useDocumentTitle(query.data?.obra.nome ?? strings.pages.obras.title);
@@ -52,6 +52,7 @@ export function ObraPage() {
             />
             <ListasDaObra obraId={ficha.obra.id} nomeObra={ficha.obra.nome} />
             <FornecedoresDaObra
+              obraId={ficha.obra.id}
               fornecedores={ficha.fornecedores}
               onDesvincular={(f) => setDesvinculando({ obraId: ficha.obra.id, nomeObra: ficha.obra.nome, fornecedorId: f.id, razaoSocial: f.razaoSocial })}
             />

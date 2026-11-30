@@ -1,23 +1,27 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ApiError, buscarTodasAsPaginas, queryKeys } from '@/shared/api';
+import { ApiError, buscarTodasAsPaginas, queryKeys, useFiltroObra, type OpcoesConsultaObra } from '@/shared/api';
 import { fornecedorApi } from '../fornecedor/api';
 import { obraApi } from './api';
 import type { ObraResumo } from './model';
 
 const TODAS = { todas: true } as const;
 
-/** Todas as obras (GET /constructions, página a página, até 200). Só id e nome. */
-export function useObrasApi() {
+/** Todas as obras (GET /constructions, página a página, até 200). Só id e nome. `semFiltroGlobal` ignora a barra. */
+export function useObrasApi(opcoes: OpcoesConsultaObra = {}) {
+  const selecionada = useFiltroObra();
+  const obraGlobal = opcoes.semFiltroGlobal ? null : selecionada;
   return useQuery({
-    queryKey: queryKeys.obras.lista(TODAS),
-    queryFn: ({ signal }) => buscarTodasAsPaginas((pagina, porPagina) => obraApi.listar({ pagina, porPagina }, signal)),
+    queryKey: queryKeys.obras.lista({ ...TODAS, obraGlobal }),
+    queryFn: ({ signal }) =>
+      buscarTodasAsPaginas((pagina, porPagina) => obraApi.listar({ pagina, porPagina }, signal, { ignorarFiltroObra: opcoes.semFiltroGlobal })),
   });
 }
 
-/** Obras de um fornecedor (GET /constructions?enterpriseId=). */
+/** Obras de um fornecedor (GET /constructions?enterpriseId=). A barra restringe à obra escolhida. */
 export function useObrasDoFornecedor(fornecedorId: string) {
+  const obraGlobal = useFiltroObra();
   return useQuery({
-    queryKey: queryKeys.obras.lista({ fornecedorId }),
+    queryKey: queryKeys.obras.lista({ fornecedorId, obraGlobal }),
     queryFn: ({ signal }) => buscarTodasAsPaginas((pagina, porPagina) => obraApi.listar({ fornecedorId, pagina, porPagina }, signal)),
   });
 }
@@ -55,6 +59,7 @@ function useInvalidarVinculos() {
     Promise.all([
       queryClient.invalidateQueries({ queryKey: queryKeys.fornecedores.todos }),
       queryClient.invalidateQueries({ queryKey: queryKeys.obras.todos }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.listas.daEmpresaNaObraTodos }),
     ]);
 }
 
@@ -68,14 +73,23 @@ const estadoMudou = (e: unknown) =>
     e.code === 'ENTERPRISE_NOT_IN_CONSTRUCTION' ||
     e.code === 'ENTERPRISE_INACTIVE' ||
     e.code === 'ENTERPRISE_NOT_FOUND' ||
-    e.code === 'CONSTRUCTION_NOT_FOUND');
+    e.code === 'CONSTRUCTION_NOT_FOUND' ||
+    e.code === 'ENTERPRISE_ALREADY_FOLLOWS_WORKFLOW' ||
+    e.code === 'WORKFLOW_VERSION_NOT_IN_CONSTRUCTION');
 
-/** POST …/construction/constructions/{obraId}/enterprises { enterpriseId, limitExpiresDays }. */
+/** POST …/construction/constructions/{obraId}/enterprises { enterpriseId, workflowVersions? }. */
 export function useVincularFornecedor() {
   const invalidar = useInvalidarVinculos();
   return useMutation({
-    mutationFn: ({ obraId, fornecedorId, prazoDias }: { obraId: string; fornecedorId: string; prazoDias: number }) =>
-      obraApi.vincularFornecedor(obraId, { fornecedorId, prazoDias }),
+    mutationFn: ({
+      obraId,
+      fornecedorId,
+      workflows,
+    }: {
+      obraId: string;
+      fornecedorId: string;
+      workflows?: { versaoId: string; prazoDias: number }[];
+    }) => obraApi.vincularFornecedor(obraId, { fornecedorId, workflows }),
     onSuccess: () => invalidar(),
     onError: (e) => (estadoMudou(e) ? invalidar() : undefined),
   });

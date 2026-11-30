@@ -1,23 +1,39 @@
 import { useEffect, useState } from 'react';
 import {
+  MAX_EXEMPLOS,
   TAMANHO_MAX_BYTES,
   useCriarDefinicao,
   useDefinicaoDetalhe,
   useEditarDefinicao,
   useFormatosApi,
+  useStatusScore,
+  type DadosCriacaoDefinicao,
   type DadosDefinicao,
   type DefinicaoDocumento,
+  type RegrasScore,
 } from '@/entities/tipoDocumento';
+import { mensagemDoErro } from '@/shared/api';
 import { formatDate } from '@/shared/lib';
 import { strings } from '@/shared/strings';
 import { AlertBox, Button, Checkbox, ChoiceCard, Drawer, Field, Input, Stack, Text, Textarea, useToast } from '@/shared/ui';
-import { MB, errosDaApiTipo, mbParaBytes, type ErrosTipo } from '../lib';
+import { MB, erroExemplos, erroFaixas, errosDaApiTipo, faixasNumericas, gerarFaixas, mbParaBytes, type ErrosTipo, type FaixaForm } from '../lib';
+import { UploadExemplos } from './UploadExemplos';
 
 const t = strings.drawers.tipoDocumento;
 
-type Form = { nome: string; descricao: string; tamanhoMb: string; reaproveitavel: boolean; vence: boolean; dias: string; formatoIds: number[] };
+type Form = {
+  nome: string;
+  descricao: string;
+  tamanhoMb: string;
+  reaproveitavel: boolean;
+  vence: boolean;
+  dias: string;
+  formatoIds: number[];
+  exemplos: File[];
+  faixas: FaixaForm[];
+};
 
-const VAZIO: Form = { nome: '', descricao: '', tamanhoMb: '', reaproveitavel: false, vence: true, dias: '', formatoIds: [] };
+const VAZIO: Form = { nome: '', descricao: '', tamanhoMb: '', reaproveitavel: false, vence: true, dias: '', formatoIds: [], exemplos: [], faixas: [] };
 
 function formDe(d: DefinicaoDocumento): Form {
   return {
@@ -28,11 +44,13 @@ function formDe(d: DefinicaoDocumento): Form {
     vence: d.validadeDias !== null,
     dias: d.validadeDias === null ? '' : String(d.validadeDias),
     formatoIds: [...d.formatoIds],
+    exemplos: [],
+    faixas: [],
   };
 }
 
-/** Validação local com as mesmas regras do back (DocumentDefinition, ExpirationPolicy). */
-function validar(f: Form): { erros: ErrosTipo; dados: DadosDefinicao | null } {
+/** Validação local com as mesmas regras do back. Exemplos e faixas só entram na criação. */
+function validar(f: Form, criando: boolean, regras: RegrasScore | undefined, tiposAceitos: readonly string[]): { erros: ErrosTipo; dados: DadosDefinicao | null; criacao: DadosCriacaoDefinicao | null } {
   const bytes = mbParaBytes(f.tamanhoMb);
   const dias = Number(f.dias);
   const erros: ErrosTipo = {
@@ -41,26 +59,27 @@ function validar(f: Form): { erros: ErrosTipo; dados: DadosDefinicao | null } {
     tamanho: bytes !== null && bytes > 0 && bytes <= TAMANHO_MAX_BYTES ? undefined : strings.errosApi.porCampo.tamanho,
     validade: !f.vence || (Number.isInteger(dias) && dias >= 1 && dias <= 9999) ? undefined : strings.errosApi.porCampo.validade,
     formatos: f.formatoIds.length > 0 ? undefined : strings.errosApi.porCampo.formatos,
+    exemplos: criando ? erroExemplos(f.exemplos, tiposAceitos, bytes) : undefined,
+    faixas: criando ? erroFaixas(f.faixas, regras) : undefined,
   };
-  if (Object.values(erros).some(Boolean) || bytes === null) return { erros, dados: null };
-  return {
-    erros,
-    dados: {
-      nome: f.nome,
-      descricao: f.descricao,
-      tamanhoMaxBytes: bytes,
-      reaproveitavel: f.reaproveitavel,
-      validadeDias: f.vence ? dias : null,
-      formatoIds: f.formatoIds,
-    },
+  if (Object.values(erros).some(Boolean) || bytes === null) return { erros, dados: null, criacao: null };
+  const dados: DadosDefinicao = {
+    nome: f.nome,
+    descricao: f.descricao,
+    tamanhoMaxBytes: bytes,
+    reaproveitavel: f.reaproveitavel,
+    validadeDias: f.vence ? dias : null,
+    formatoIds: f.formatoIds,
   };
+  return { erros, dados, criacao: criando ? { ...dados, exemplos: f.exemplos, faixas: faixasNumericas(f.faixas) } : null };
 }
 
-/** Criar (POST) ou editar (PATCH só com o que mudou) um tipo de documento. Não há excluir no back. */
+/** Criar (POST multipart) ou editar (PATCH só com o que mudou) um tipo de documento. Não há excluir no back. */
 export function DrawerTipoDocumento({ tipo, open, onClose }: { tipo: DefinicaoDocumento | null; open: boolean; onClose: () => void }) {
   const criar = useCriarDefinicao();
   const editar = useEditarDefinicao();
   const formatos = useFormatosApi();
+  const status = useStatusScore(open && !tipo);
   const detalhe = useDefinicaoDetalhe(open && tipo ? tipo.id : null);
   const { showToast } = useToast();
   const [form, setForm] = useState<Form>(VAZIO);
@@ -77,13 +96,44 @@ export function DrawerTipoDocumento({ tipo, open, onClose }: { tipo: DefinicaoDo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  useEffect(() => {
+    if (!open || tipo) return;
+    const statuses = status.data?.statuses;
+    if (!statuses?.length) return;
+    setForm((f) => (f.faixas.length > 0 ? f : { ...f, faixas: statuses.map((s) => ({ statusId: s.id, min: '', max: '' })) }));
+  }, [open, tipo, status.data]);
+
   const mudar = (parcial: Partial<Form>, campo: keyof ErrosTipo) => {
     setForm((f) => ({ ...f, ...parcial }));
     setErros((e) => ({ ...e, [campo]: undefined }));
   };
 
+  const tiposAceitos = (formatos.data ?? []).filter((f) => form.formatoIds.includes(f.id)).map((f) => f.tipo);
+  const accept = tiposAceitos.map((tipoArquivo) => `.${tipoArquivo}`).join(',');
+
+  function adicionarExemplos(lista: FileList | null) {
+    if (!lista?.length) return;
+    setForm((f) => {
+      const proximos = [...f.exemplos];
+      for (const arquivo of lista) {
+        if (proximos.length >= MAX_EXEMPLOS) break;
+        const repetido = proximos.some((a) => a.name === arquivo.name && a.size === arquivo.size && a.lastModified === arquivo.lastModified);
+        if (!repetido) proximos.push(arquivo);
+      }
+      return { ...f, exemplos: proximos };
+    });
+    setErros((e) => ({ ...e, exemplos: undefined }));
+  }
+
+  function gerar() {
+    const statuses = status.data?.statuses ?? [];
+    if (statuses.length === 0) return;
+    setForm((f) => ({ ...f, faixas: gerarFaixas(statuses) }));
+    setErros((e) => ({ ...e, faixas: undefined }));
+  }
+
   async function salvar() {
-    const { erros: novos, dados } = validar(form);
+    const { erros: novos, dados, criacao } = validar(form, !tipo, status.data, tiposAceitos);
     setErros(novos);
     setTopo(null);
     if (!dados) return;
@@ -91,8 +141,8 @@ export function DrawerTipoDocumento({ tipo, open, onClose }: { tipo: DefinicaoDo
       if (tipo) {
         const mudou = await editar.mutateAsync({ atual: tipo, dados });
         showToast(mudou ? t.toastEditado(dados.nome.trim()) : t.semMudanca);
-      } else {
-        await criar.mutateAsync(dados);
+      } else if (criacao) {
+        await criar.mutateAsync(criacao);
         showToast(t.toastNovo(dados.nome.trim()));
       }
       onClose();
@@ -166,6 +216,62 @@ export function DrawerTipoDocumento({ tipo, open, onClose }: { tipo: DefinicaoDo
           </div>
           {erros.formatos && <p role="alert" className="mt-1.5 text-support text-danger">{erros.formatos}</p>}
         </fieldset>
+        {!tipo && (
+          <UploadExemplos
+            arquivos={form.exemplos}
+            accept={accept}
+            desabilitado={enviando}
+            erro={erros.exemplos}
+            onAdicionar={adicionarExemplos}
+            onRemover={(indice) => mudar({ exemplos: form.exemplos.filter((_, i) => i !== indice) }, 'exemplos')}
+          />
+        )}
+        {!tipo && (
+          <div>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <Text size="label" weight="medium" tone="soft">
+                {t.faixas}
+              </Text>
+              <Button size="sm" disabled={enviando || !status.data?.statuses.length} onClick={gerar}>
+                {t.gerarFaixas}
+              </Button>
+            </div>
+            {status.isPending && (
+              <Text size="support" tone="muted" role="status">
+                {t.carregandoStatus}
+              </Text>
+            )}
+            {status.isError && (
+              <p role="alert" className="text-support text-danger">{mensagemDoErro(status.error)}</p>
+            )}
+            {form.faixas.length > 0 && (
+              <div className="flex flex-col gap-2">
+                <div className="grid grid-cols-[minmax(0,1fr)_4.75rem_4.75rem] gap-2 text-label text-ink-4">
+                  <span className="sr-only">{t.faixas}</span>
+                  <span className="col-start-2">{t.minimo}</span>
+                  <span>{t.maximo}</span>
+                </div>
+                {form.faixas.map((faixa, indice) => {
+                  const nome = status.data?.statuses.find((s) => s.id === faixa.statusId)?.nome ?? String(faixa.statusId);
+                  const mudarFaixa = (parcial: Partial<FaixaForm>) =>
+                    mudar({ faixas: form.faixas.map((item, i) => (i === indice ? { ...item, ...parcial } : item)) }, 'faixas');
+                  return (
+                    <div key={faixa.statusId} className="grid grid-cols-[minmax(0,1fr)_4.75rem_4.75rem] items-center gap-2">
+                      <span className="truncate text-body text-ink">{nome}</span>
+                      <Input invalid={Boolean(erros.faixas)} inputMode="decimal" aria-label={`${nome} ${t.minimo}`} value={faixa.min} onChange={(e) => mudarFaixa({ min: e.target.value.replace(/[^\d,.]/g, '').slice(0, 6) })} />
+                      <Input invalid={Boolean(erros.faixas)} inputMode="decimal" aria-label={`${nome} ${t.maximo}`} value={faixa.max} onChange={(e) => mudarFaixa({ max: e.target.value.replace(/[^\d,.]/g, '').slice(0, 6) })} />
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            {erros.faixas ? (
+              <p role="alert" className="mt-1.5 text-support text-danger">{erros.faixas}</p>
+            ) : (
+              <p className="mt-1.5 text-label text-ink-4">{t.faixasHint}</p>
+            )}
+          </div>
+        )}
         <Checkbox
           label={t.reaproveitavel}
           description={t.reaproveitavelDescricao}

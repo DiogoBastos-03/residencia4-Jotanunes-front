@@ -74,4 +74,18 @@ export const constructionWorkflowSchema = z.object({
 export const constructionWorkflowListSchema = z.array(constructionWorkflowSchema);
 export type ConstructionWorkflow = z.infer<typeof constructionWorkflowSchema>;
 
+/**
+ * GET /api/v1/internal/workflow/constructions/{constructionId}/enterprises/{enterpriseId}/workflows
+ * Workflows em uso na obra, com a versão corrente, e se a empresa já segue cada um.
+ */
+export const constructionEnterpriseWorkflowSchema = z.object({
+  workFlowId: z.number().int(),
+  name: z.string(),
+  type: workflowTypeSchema,
+  workFlowVersionId: guid,
+  assigned: z.boolean(),
+});
+export type ConstructionEnterpriseWorkflow = z.infer<typeof constructionEnterpriseWorkflowSchema>;
+export const constructionEnterpriseWorkflowListSchema = z.array(constructionEnterpriseWorkflowSchema);
+
 export const assignWorkflowResponseSchema = z.object({ workFlowVersionId: guid, assignedEnterpriseIds: z.array(guid) });

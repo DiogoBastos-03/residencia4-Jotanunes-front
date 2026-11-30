@@ -49,6 +49,18 @@ export type PostergacaoMock = { deadlineAt: string; reason: string | undefined }
 // ——— Módulo workflow: formatos, tipos de documento, listas (workflows), versões e uso nas obras ———
 
 export type FormatoMock = { documentFormatId: number; name: string; icon: string; type: string; active: boolean };
+export type ExemploMock = { documentDefinitionExampleId: string; hash: string; previewUrl: string };
+export type FaixaMock = { scoreStatusId: number; scoreStatusName: string; minScore: number; maxScore: number };
+
+/** As mesmas faixas do seed.sql: 0–1, passo de 0,01, sem borda compartilhada. */
+export const FAIXAS_SEED: readonly FaixaMock[] = [
+  { scoreStatusId: 1, scoreStatusName: 'Muito baixo', minScore: 0, maxScore: 0.19 },
+  { scoreStatusId: 2, scoreStatusName: 'Baixo', minScore: 0.2, maxScore: 0.39 },
+  { scoreStatusId: 3, scoreStatusName: 'Medio', minScore: 0.4, maxScore: 0.59 },
+  { scoreStatusId: 4, scoreStatusName: 'Alto', minScore: 0.6, maxScore: 0.79 },
+  { scoreStatusId: 5, scoreStatusName: 'Excelente', minScore: 0.8, maxScore: 1 },
+];
+
 export type DefinicaoMock = {
   documentDefinitionId: string;
   name: string;
@@ -59,12 +71,17 @@ export type DefinicaoMock = {
   acceptedFormatIds: number[];
   createdAt: string;
   updatedAt: string;
+  /** Só o GET de detalhe devolve. O seed não tem arquivo no storage. */
+  examples: ExemploMock[];
+  scoreGoals: FaixaMock[];
 };
 export type DocumentoListaMock = { documentDefinitionId: string; displayOrder: number; required: boolean };
 export type WorkflowMock = { workFlowId: number; name: string; type: 'Material' | 'Servico'; createdAt: string; updatedAt: string };
 export type VersaoMock = { workFlowVersionId: string; workFlowId: number; version: number; documents: DocumentoListaMock[]; createdAt: string };
 /** Linha de tb_construction_workflow: a obra usa aquela versão. A versão "atual" da obra é a maior por workflow. */
 export type UsoObraMock = { constructionId: string; workFlowVersionId: string };
+/** Acompanhamento aberto: a empresa segue a versão. O vínculo não guarda a obra. */
+export type SeguimentoMock = { enterpriseId: string; workFlowVersionId: string };
 
 /** FNV-1a: o mesmo índice dá sempre o mesmo envio. */
 function sorteio(...partes: Array<string | number>): number {
@@ -194,6 +211,8 @@ function montarWorkflow() {
     acceptedFormatIds: d.escopo === 'Employee' ? [1, 2, 3, 4] : [1],
     createdAt: criado,
     updatedAt: criado,
+    examples: [],
+    scoreGoals: [...FAIXAS_SEED],
   }));
   const doc = (n: number, ordem: number, required = true): DocumentoListaMock => ({ documentDefinitionId: guidDe('d', n), displayOrder: ordem, required });
   const workflows: WorkflowMock[] = [
@@ -228,22 +247,340 @@ export const db = {
   workflows: workflow.workflows,
   versoes: workflow.versoes,
   usos: workflow.usos,
+  seguidos: [] as SeguimentoMock[],
   proximoWorkflowId: 3,
   proximaVersao: 9003,
 };
 
+export type SituacaoObraMock = 'Pending' | 'Upcoming' | 'Expired' | 'Postponed';
+
+/** Linha do detalhe da obra, no formato de GET /pending-panel/constructions/{id}. */
+export type ExigenciaObraMock = {
+  enterpriseId: string;
+  enterpriseName: string;
+  workFlowId: number;
+  workFlowName: string;
+  workFlowVersionId: string;
+  workFlowVersion: number;
+  documentDefinitionId: string;
+  documentDefinitionName: string;
+  documentSubmissionId: string | null;
+  situation: SituacaoObraMock;
+  expiresAt: string;
+};
+
+export type LinhaPainelMock = {
+  constructionId: string;
+  constructionName: string;
+  pendingCount: number;
+  upcomingCount: number;
+  expiredCount: number;
+  postponedCount: number;
+};
+
+/** Envio mais recente do tipo na empresa (o mock não separa envio por obra). */
+function envioMaisRecente(enterpriseId: string, documentDefinitionId: string): EnvioMock | undefined {
+  return db.envios
+    .filter((envio) => envio.enterpriseId === enterpriseId && envio.documentDefinitionId === documentDefinitionId)
+    .sort((a, b) => (a.lastSendAt < b.lastSendAt ? 1 : a.lastSendAt > b.lastSendAt ? -1 : a.documentSubmissionId < b.documentSubmissionId ? 1 : -1))[0];
+}
+
 /**
- * Situação de cada exigência de empresa (escopo Enterprise), para o painel de pendências:
- * nunca enviada ou não aprovada → pendente; aprovada vencida → vencida; vencendo em até 30 dias → aVencer.
+ * Exigências vigentes de uma obra. Obra inexistente → null. A classificação segue o painel do back:
+ * aprovada na janela de 30 dias → a vencer; aprovada e válida → fora da lista; postergação ativa;
+ * aprovada vencida → vencida; o resto → pendente.
  */
-export function exigenciasDaEmpresa(enterpriseId: string): Array<{ situacao: 'pendente' | 'aVencer' | 'vencida' | 'atendida'; envioId: string | null }> {
-  if (!db.empresas.some((e) => e.enterpriseId === enterpriseId)) return [];
+export function exigenciasDaObra(constructionId: string): ExigenciaObraMock[] | null {
+  if (!db.obras.some((obra) => obra.constructionId === constructionId)) return null;
   const limite = somarDias(HOJE_MOCK, 30);
-  return ENTERPRISE.map((def) => {
-    const envio = db.envios.find((e) => e.enterpriseId === enterpriseId && e.scope === 'Enterprise' && e.documentDefinitionId === def.id) ?? null;
-    if (!envio || envio.status !== 'Approved') return { situacao: 'pendente', envioId: envio?.documentSubmissionId ?? null };
-    const validade = envio.expiresAt?.slice(0, 10) ?? null;
-    const situacao = validade === null ? 'atendida' : validade < HOJE_MOCK ? 'vencida' : validade <= limite ? 'aVencer' : 'atendida';
-    return { situacao, envioId: envio.documentSubmissionId };
+  const prazoPendente = somarDias(HOJE_MOCK, 15);
+  const versoes = db.usos.flatMap((uso) => {
+    if (uso.constructionId !== constructionId) return [];
+    const versao = db.versoes.find((item) => item.workFlowVersionId === uso.workFlowVersionId);
+    const workflow = versao ? db.workflows.find((item) => item.workFlowId === versao.workFlowId) : undefined;
+    return versao && workflow ? [{ versao, workflow }] : [];
+  });
+  const empresas = db.vinculos.flatMap((vinculo) => {
+    if (vinculo.constructionId !== constructionId) return [];
+    const empresa = db.empresas.find((item) => item.enterpriseId === vinculo.enterpriseId);
+    return empresa ? [empresa] : [];
+  });
+
+  const itens: ExigenciaObraMock[] = [];
+  for (const empresa of empresas) {
+    const escolhida = new Map<string, { workflowId: number; workflowNome: string; versao: VersaoMock; definicao: DefinicaoMock }>();
+    for (const { versao, workflow } of versoes) {
+      if (!empresa.types.includes(workflow.type)) continue;
+      for (const documento of versao.documents) {
+        const definicao = db.definicoes.find((item) => item.documentDefinitionId === documento.documentDefinitionId);
+        if (!definicao) continue;
+        const atual = escolhida.get(definicao.documentDefinitionId);
+        const melhor =
+          !atual || workflow.workFlowId < atual.workflowId || (workflow.workFlowId === atual.workflowId && versao.version < atual.versao.version);
+        if (melhor) escolhida.set(definicao.documentDefinitionId, { workflowId: workflow.workFlowId, workflowNome: workflow.name, versao, definicao });
+      }
+    }
+
+    for (const escolha of escolhida.values()) {
+      const envio = envioMaisRecente(empresa.enterpriseId, escolha.definicao.documentDefinitionId);
+      const validade = envio?.expiresAt?.slice(0, 10) ?? null;
+      const postergacao = envio ? db.postergacoes.get(envio.documentSubmissionId) : undefined;
+      const aprovado = envio?.status === 'Approved';
+      let situation: SituacaoObraMock;
+      let expiresAt: string;
+      if (aprovado && validade !== null && validade >= HOJE_MOCK && validade <= limite) {
+        situation = 'Upcoming';
+        expiresAt = validade;
+      } else if (aprovado && (validade === null || validade >= HOJE_MOCK)) {
+        continue;
+      } else if (postergacao && postergacao.deadlineAt >= HOJE_MOCK) {
+        situation = 'Postponed';
+        expiresAt = postergacao.deadlineAt;
+      } else if (aprovado && validade !== null) {
+        situation = 'Expired';
+        expiresAt = validade;
+      } else {
+        situation = 'Pending';
+        expiresAt = prazoPendente;
+      }
+      itens.push({
+        enterpriseId: empresa.enterpriseId,
+        enterpriseName: empresa.enterpriseName,
+        workFlowId: escolha.workflowId,
+        workFlowName: escolha.workflowNome,
+        workFlowVersionId: escolha.versao.workFlowVersionId,
+        workFlowVersion: escolha.versao.version,
+        documentDefinitionId: escolha.definicao.documentDefinitionId,
+        documentDefinitionName: escolha.definicao.name,
+        documentSubmissionId: envio?.documentSubmissionId ?? null,
+        situation,
+        expiresAt,
+      });
+    }
+  }
+
+  return itens.sort(
+    (a, b) =>
+      a.expiresAt.localeCompare(b.expiresAt) ||
+      a.enterpriseName.localeCompare(b.enterpriseName, 'pt-BR', { sensitivity: 'base' }) ||
+      a.documentDefinitionName.localeCompare(b.documentDefinitionName, 'pt-BR', { sensitivity: 'base' }) ||
+      a.documentDefinitionId.localeCompare(b.documentDefinitionId),
+  );
+}
+
+/** Uma linha por obra que tenha ao menos uma exigência em aberto. */
+export function painelPorObra(): LinhaPainelMock[] {
+  const linhas: LinhaPainelMock[] = [];
+  for (const obra of db.obras) {
+    const itens = exigenciasDaObra(obra.constructionId) ?? [];
+    const conta = { pendingCount: 0, upcomingCount: 0, expiredCount: 0, postponedCount: 0 };
+    for (const item of itens) {
+      if (item.situation === 'Pending') conta.pendingCount += 1;
+      else if (item.situation === 'Upcoming') conta.upcomingCount += 1;
+      else if (item.situation === 'Expired') conta.expiredCount += 1;
+      else conta.postponedCount += 1;
+    }
+    if (conta.pendingCount + conta.upcomingCount + conta.expiredCount + conta.postponedCount > 0) {
+      linhas.push({ constructionId: obra.constructionId, constructionName: obra.constructionName, ...conta });
+    }
+  }
+  return linhas.sort((a, b) => a.constructionName.localeCompare(b.constructionName, 'pt-BR'));
+}
+
+const STATUS_SUBMISSAO = ['Pending', 'Approved', 'Rejected', 'Cancelled', 'RevisionRequired'] as const;
+
+export type SubmissaoWorkflowMock = {
+  workflowSubmissionId: string;
+  workflowName: string;
+  workflowVersion: number;
+  status: (typeof STATUS_SUBMISSAO)[number];
+  createdAt: string;
+  lastSubmittedAt: string;
+};
+
+/**
+ * Formulários já enviados pela empresa nesta obra. Os dois existem e não há vínculo → lista vazia.
+ * A obra que abre primeiro na lista (Centro Clínico, índice 4) tem 25 envios, para o scroll passar de uma página.
+ */
+export function submissoesDaEmpresa(constructionId: string, enterpriseId: string): SubmissaoWorkflowMock[] {
+  const ligada = db.vinculos.some((vinculo) => vinculo.constructionId === constructionId && vinculo.enterpriseId === enterpriseId);
+  if (!ligada || db.workflows.length === 0) return [];
+  const quantidade = constructionId === guidDe('c', 5) ? 25 : sorteio(constructionId, enterpriseId, 'qtd') % 5;
+  const itens: SubmissaoWorkflowMock[] = [];
+  for (let i = 0; i < quantidade; i++) {
+    const workflow = db.workflows[i % db.workflows.length];
+    if (!workflow) continue;
+    const versao = db.versoes.filter((item) => item.workFlowId === workflow.workFlowId).sort((a, b) => b.version - a.version)[0];
+    const diaCriacao = somarDias(HOJE_MOCK, -(30 - (i % 25)));
+    const diaEnvio = somarDias(diaCriacao, i % 4);
+    const hora = String(8 + (i % 10)).padStart(2, '0');
+    const marca = sorteio(constructionId, enterpriseId, i).toString(16).padStart(8, '0');
+    itens.push({
+      workflowSubmissionId: `a8000000-0000-4000-8000-${marca}${String(i + 1).padStart(4, '0')}`,
+      workflowName: workflow.name,
+      workflowVersion: versao?.version ?? 1,
+      status: STATUS_SUBMISSAO[i % STATUS_SUBMISSAO.length] ?? 'Pending',
+      createdAt: `${diaCriacao}T10:00:00`,
+      lastSubmittedAt: `${diaEnvio}T${hora}:05:00`,
+    });
+  }
+  return itens;
+}
+
+const OBSERVACAO_COLUNAS = JSON.stringify([
+  { nmColumn: 'cpf', observation: 'CPF 103.594.565-70 é válido.' },
+  { nmColumn: 'rg', observation: 'RG RA-320008966455 é inválido.' },
+  { nmColumn: 'nome', observation: 'Valor informado: ADSON LUÍS RODRIGUES DE ALMEIDA. Sem validação algorítmica.' },
+]);
+
+type IaDocumentoMock = {
+  tokensUsed: number;
+  observation: string;
+  score: number;
+  scoreStatus: { scoreStatusId: number; name: string; minScore: number; maxScore: number } | null;
+};
+
+export type DocumentoEnvioMock = {
+  documentSubmissionId: string;
+  documentDefinitionId: string;
+  workflowVersionDocumentId: string;
+  workflowSubmissionId: string;
+  expiresAt: string | null;
+  createdAt: string;
+  lastSendAt: string;
+  deadlineAt: string | null;
+  reason: string | null;
+  requestedBy: string | null;
+  version: {
+    documentSubmissionVersionId: string;
+    status: (typeof STATUS_SUBMISSAO)[number];
+    isCurrent: boolean;
+    createdAt: string;
+    ia: IaDocumentoMock | null;
+  } | null;
+};
+
+function acharSubmissao(workflowSubmissionId: string): SubmissaoWorkflowMock | undefined {
+  for (const vinculo of db.vinculos) {
+    const achada = submissoesDaEmpresa(vinculo.constructionId, vinculo.enterpriseId).find((item) => item.workflowSubmissionId === workflowSubmissionId);
+    if (achada) return achada;
+  }
+  return undefined;
+}
+
+const ID_DOCUMENTO = /^d([0-3])000000-0000-4000-8000-([0-9a-f]{12})$/i;
+const ID_VERSAO = /^e([123])([0-9a-f]{6})-0000-4000-8000-([0-9a-f]{12})$/i;
+
+/** `d{n}000000-…-{cauda}`. n=0 existe e não tem versão; 1, 2 e 3 são os documentos do envio. */
+function documentoPelaId(documentSubmissionId: string): { n: number; cauda: string; envio: SubmissaoWorkflowMock } | null {
+  const match = ID_DOCUMENTO.exec(documentSubmissionId);
+  if (!match?.[1] || !match[2]) return null;
+  const envio = acharSubmissao(`a8000000-0000-4000-8000-${match[2].toLowerCase()}`);
+  if (!envio) return null;
+  return { n: Number(match[1]), cauda: match[2].toLowerCase(), envio };
+}
+
+function idVersao(n: number, indice: number, cauda: string): string {
+  return `e${n}${indice.toString(16).padStart(6, '0')}-0000-4000-8000-${cauda}`;
+}
+
+function criadaEmVersao(envio: SubmissaoWorkflowMock, indice: number): string {
+  const dia = somarDias(envio.lastSubmittedAt.slice(0, 10), -indice);
+  const hora = envio.lastSubmittedAt.slice(11, 16);
+  return `${dia}T${hora}:00`;
+}
+
+function faixaDoScore(score: number) {
+  const faixa = FAIXAS_SEED.find((item) => score >= item.minScore && score <= item.maxScore);
+  return faixa ? { scoreStatusId: faixa.scoreStatusId, name: faixa.scoreStatusName, minScore: faixa.minScore, maxScore: faixa.maxScore } : null;
+}
+
+function cascaDocumento(envio: SubmissaoWorkflowMock, n: 1 | 2 | 3, cauda: string): Omit<DocumentoEnvioMock, 'version'> {
+  const comum = {
+    documentSubmissionId: `d${n}000000-0000-4000-8000-${cauda}`,
+    documentDefinitionId: guidDe('d', n),
+    workflowVersionDocumentId: guidDe('5', 9100 + n),
+    workflowSubmissionId: envio.workflowSubmissionId,
+    createdAt: envio.createdAt,
+    lastSendAt: envio.lastSubmittedAt,
+  };
+  if (n === 2) return { ...comum, expiresAt: envio.lastSubmittedAt, deadlineAt: null, reason: null, requestedBy: null };
+  if (n === 3) {
+    return {
+      ...comum,
+      expiresAt: null,
+      deadlineAt: envio.lastSubmittedAt,
+      reason: 'A segunda página está ilegível.',
+      requestedBy: 'Analista',
+    };
+  }
+  return { ...comum, expiresAt: null, deadlineAt: null, reason: null, requestedBy: null };
+}
+
+function iaDaVersao(n: 1 | 2 | 3, indice: number): IaDocumentoMock | null {
+  if (n === 2) return null;
+  if (indice === 0) {
+    if (n === 1) return { tokensUsed: 1200, observation: OBSERVACAO_COLUNAS, score: 0.45, scoreStatus: faixaDoScore(0.45) };
+    return { tokensUsed: 860, observation: 'Valor informado sem colunas identificadas.', score: 0.82, scoreStatus: faixaDoScore(0.82) };
+  }
+  if (indice % 5 === 0) return null;
+  if (indice === 7) return { tokensUsed: 400, observation: 'Score fora das faixas deste tipo.', score: 0.55, scoreStatus: null };
+  const score = Number(((indice % 10) / 10).toFixed(2));
+  return { tokensUsed: 200 + indice, observation: `Análise da versão anterior ${indice}.`, score, scoreStatus: faixaDoScore(score) };
+}
+
+function versaoNoIndice(envio: SubmissaoWorkflowMock, n: 1 | 2 | 3, indice: number, cauda: string): NonNullable<DocumentoEnvioMock['version']> {
+  const status = indice === 0 ? (n === 1 ? envio.status : n === 2 ? 'Approved' : 'RevisionRequired') : (STATUS_SUBMISSAO[indice % STATUS_SUBMISSAO.length] ?? 'Pending');
+  return {
+    documentSubmissionVersionId: idVersao(n, indice, cauda),
+    status,
+    isCurrent: indice === 0,
+    createdAt: indice === 0 ? envio.lastSubmittedAt : criadaEmVersao(envio, indice),
+    ia: iaDaVersao(n, indice),
+  };
+}
+
+const TOTAL_VERSOES = { 1: 25, 2: 1, 3: 3 } as const;
+
+/**
+ * Versões do documento, da mais nova para a mais antiga.
+ * Documento que não é d0–d3 de um envio gerado → null (404).
+ * d0 de um envio gerado existe e volta lista vazia.
+ */
+export function versoesDoDocumento(documentSubmissionId: string): DocumentoEnvioMock[] | null {
+  const achado = documentoPelaId(documentSubmissionId);
+  if (!achado) return null;
+  if (achado.n === 0) return [];
+  const n = achado.n as 1 | 2 | 3;
+  const casca = cascaDocumento(achado.envio, n, achado.cauda);
+  return Array.from({ length: TOTAL_VERSOES[n] }, (_, indice) => ({ ...casca, version: versaoNoIndice(achado.envio, n, indice, achado.cauda) }));
+}
+
+/**
+ * A versão vigente é `e{n}000000-…`. As antigas trocam os 6 hex seguintes pelo índice.
+ * GUID fora desse formato, ou além da quantidade daquele documento, não existe.
+ */
+export function versaoDeDocumentoExiste(documentSubmissionVersionId: string): boolean {
+  const match = ID_VERSAO.exec(documentSubmissionVersionId);
+  if (!match?.[1] || !match[2] || !match[3]) return false;
+  const n = Number(match[1]);
+  const indice = Number.parseInt(match[2], 16);
+  const versoes = versoesDoDocumento(`d${n}000000-0000-4000-8000-${match[3].toLowerCase()}`);
+  const versao = versoes?.[indice];
+  return versao?.version?.documentSubmissionVersionId.toLowerCase() === documentSubmissionVersionId.toLowerCase();
+}
+
+/**
+ * Documentos do envio, no formato do GET …/submissions/{id}/documents.
+ * Envio que o sorteio não gerou → null (404). Sempre três linhas: com análise em colunas,
+ * sem análise e com texto puro mais o pedido de reenvio. Cada linha é a versão vigente do histórico.
+ */
+export function documentosDoEnvio(workflowSubmissionId: string): DocumentoEnvioMock[] | null {
+  const envio = acharSubmissao(workflowSubmissionId);
+  if (!envio) return null;
+  const cauda = workflowSubmissionId.slice(-12);
+  return [1, 2, 3].flatMap((n) => {
+    const atual = versoesDoDocumento(`d${n}000000-0000-4000-8000-${cauda}`)?.[0];
+    return atual ? [atual] : [];
   });
 }

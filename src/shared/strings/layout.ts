@@ -15,4 +15,10 @@ export const layout = {
   openMenu: 'Abrir menu',
   closeMenu: 'Fechar menu',
   menuDialog: 'Menu',
+  filtroObra: {
+    label: 'Filtrar por obra',
+    todas: 'Todas as obras',
+    limpar: 'Limpar filtro de obra',
+    selecionada: 'Obra selecionada',
+  },
 } as const;

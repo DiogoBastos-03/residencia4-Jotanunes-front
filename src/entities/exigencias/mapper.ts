@@ -1,7 +1,7 @@
 import { momentoDeUtc } from '../lib/datasApi';
 import type { TipoFornecimento } from '../common';
-import type { Exigencia, ListaDaObra, ListaDetalhe, ListaResumo, VersaoLista } from './model';
-import type { ConstructionWorkflow, WorkflowDetail, WorkflowDocument, WorkflowListItem, WorkflowType, WorkflowVersionDetail } from './schema';
+import type { Exigencia, ListaDaObra, ListaDetalhe, ListaResumo, VersaoLista, WorkflowDaEmpresaNaObra } from './model';
+import type { ConstructionEnterpriseWorkflow, ConstructionWorkflow, WorkflowDetail, WorkflowDocument, WorkflowListItem, WorkflowType, WorkflowVersionDetail } from './schema';
 
 export const tipoDaApi = (t: WorkflowType): TipoFornecimento => (t === 'Material' ? 'material' : 'servico');
 export const tipoParaApi = (t: TipoFornecimento): WorkflowType => (t === 'material' ? 'Material' : 'Servico');
@@ -36,6 +36,14 @@ export const listaDaObraDaApi = (dto: ConstructionWorkflow): ListaDaObra => ({
   tipo: tipoDaApi(dto.type),
   versaoId: dto.workFlowVersionId,
   versao: dto.version,
+});
+
+export const workflowDaEmpresaNaObraDaApi = (dto: ConstructionEnterpriseWorkflow): WorkflowDaEmpresaNaObra => ({
+  id: dto.workFlowId,
+  nome: dto.name,
+  tipo: tipoDaApi(dto.type),
+  versaoId: dto.workFlowVersionId,
+  jaSegue: dto.assigned,
 });
 
 /**

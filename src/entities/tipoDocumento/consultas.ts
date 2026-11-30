@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { buscarTodasAsPaginas, queryKeys } from '@/shared/api';
+import { buscarTodasAsPaginas, queryKeys, useFiltroObra, type OpcoesConsultaObra } from '@/shared/api';
 import { tipoDocumentoApi } from './api';
-import type { DadosDefinicao } from './mapper';
+import type { DadosCriacaoDefinicao, DadosDefinicao } from './mapper';
 import type { DefinicaoDocumento } from './model';
 
 /** Formatos aceitos (ativos). Mudam pouco: ficam 5 min sem buscar de novo. */
@@ -9,11 +9,24 @@ export function useFormatosApi() {
   return useQuery({ queryKey: queryKeys.formatos(), queryFn: ({ signal }) => tipoDocumentoApi.listarFormatos(signal), staleTime: 5 * 60_000 });
 }
 
-/** Todos os tipos de documento (página a página, até 200). A busca por nome da tela é no cliente. */
-export function useDefinicoesApi() {
+/** Status de score ativos e os limites 0, 1 e 0,01. Só o cadastro novo precisa. */
+export function useStatusScore(ativo: boolean) {
   return useQuery({
-    queryKey: queryKeys.tiposDocumento.lista(),
-    queryFn: ({ signal }) => buscarTodasAsPaginas((pagina, porPagina) => tipoDocumentoApi.listar({ pagina, porPagina }, signal)),
+    queryKey: queryKeys.statusScore(),
+    queryFn: ({ signal }) => tipoDocumentoApi.listarStatusScore(signal),
+    staleTime: 5 * 60_000,
+    enabled: ativo,
+  });
+}
+
+/** Todos os tipos de documento (página a página, até 200). A busca por nome da tela é no cliente. `semFiltroGlobal` ignora a barra. */
+export function useDefinicoesApi(opcoes: OpcoesConsultaObra = {}) {
+  const selecionada = useFiltroObra();
+  const obraGlobal = opcoes.semFiltroGlobal ? null : selecionada;
+  return useQuery({
+    queryKey: queryKeys.tiposDocumento.lista(obraGlobal),
+    queryFn: ({ signal }) =>
+      buscarTodasAsPaginas((pagina, porPagina) => tipoDocumentoApi.listar({ pagina, porPagina }, signal, { ignorarFiltroObra: opcoes.semFiltroGlobal })),
   });
 }
 
@@ -32,7 +45,7 @@ function useInvalidar() {
 
 export function useCriarDefinicao() {
   const invalidar = useInvalidar();
-  return useMutation({ mutationFn: (dados: DadosDefinicao) => tipoDocumentoApi.criar(dados), onSuccess: () => invalidar() });
+  return useMutation({ mutationFn: (dados: DadosCriacaoDefinicao) => tipoDocumentoApi.criar(dados), onSuccess: () => invalidar() });
 }
 
 export function useEditarDefinicao() {

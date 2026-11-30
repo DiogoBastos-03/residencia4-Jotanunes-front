@@ -9,7 +9,13 @@ export const modalVincular = {
   fornecedor: 'Fornecedor',
   obra: 'Obra',
   escolha: 'Escolha…',
-  prazo: 'Prazo de entrega dos documentos (dias)',
+  workflows: 'Workflows desta obra',
+  workflowsHint: 'Opcional. A empresa só passa a seguir os que você marcar.',
+  carregando: 'Carregando workflows…',
+  semWorkflows: 'Esta obra não tem workflow. A empresa entra na obra mesmo assim.',
+  erroWorkflows: 'Não foi possível carregar os workflows. Dá para vincular mesmo assim.',
+  jaSegue: (tipo: string) => `Já segue este workflow · ${tipo}`,
+  prazoItem: 'Prazo de entrega (dias)',
   prazoHint: 'De 1 a 9999 dias, contados a partir de hoje.',
   semFornecedores: 'Todos os fornecedores ativos já estão nesta obra.',
   semObras: 'Este fornecedor já está em todas as obras.',
@@ -17,13 +23,10 @@ export const modalVincular = {
   confirmar: 'Vincular',
   confirmando: 'Vinculando…',
   erroTitle: 'Não foi possível vincular',
-  toast: (workflows: number, semWorkflow: string | null) =>
-    [
-      `Vínculo criado. Passou a seguir ${dominio.plural(workflows, 'workflow', 'workflows')} da obra.`,
-      semWorkflow ? `A obra não tem workflow para ${semWorkflow}.` : '',
-    ]
-      .filter(Boolean)
-      .join(' '),
+  toast: (workflows: number) =>
+    workflows === 0
+      ? 'Fornecedor vinculado à obra.'
+      : `Fornecedor vinculado. Passou a seguir ${dominio.plural(workflows, 'workflow', 'workflows')} da obra.`,
 } as const;
 
 export const modalDesvincular = {

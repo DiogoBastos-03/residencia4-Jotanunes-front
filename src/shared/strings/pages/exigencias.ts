@@ -20,6 +20,7 @@ export const exigenciasPage = {
   vaziaDescription: 'Crie a primeira: escolha o tipo de fornecedor e os documentos que ele precisa entregar.',
   semResultadoTitle: 'Nenhuma lista encontrada',
   semResultadoDescription: 'Nenhuma lista com esse nome e esse tipo.',
+  semResultadoObra: 'Nenhuma lista em uso nesta obra.',
   limparFiltros: 'Limpar filtros',
 } as const;
 

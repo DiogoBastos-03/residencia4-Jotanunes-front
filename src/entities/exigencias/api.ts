@@ -1,10 +1,11 @@
 import { http, PREFIXO, type ListagemPaginada } from '@/shared/api';
 import type { TipoFornecimento } from '../common';
 import type { Pagina } from '../fornecedor/model';
-import { exigenciasParaApi, listaDaObraDaApi, listaDetalheDaApi, listaResumoDaApi, tipoParaApi, versaoDaApi } from './mapper';
-import type { ListaDaObra, ListaDetalhe, ListaResumo, VersaoLista } from './model';
+import { exigenciasParaApi, listaDaObraDaApi, listaDetalheDaApi, listaResumoDaApi, tipoParaApi, versaoDaApi, workflowDaEmpresaNaObraDaApi } from './mapper';
+import type { ListaDaObra, ListaDetalhe, ListaResumo, VersaoLista, WorkflowDaEmpresaNaObra } from './model';
 import {
   assignWorkflowResponseSchema,
+  constructionEnterpriseWorkflowListSchema,
   constructionWorkflowListSchema,
   createWorkflowResponseSchema,
   workflowDetailSchema,
@@ -21,11 +22,12 @@ export type FiltrosListas = ListagemPaginada & { tipo?: TipoFornecimento; nome?:
 export type NovaListaApi = { nome: string; tipo: TipoFornecimento; exigencias: ItemExigencia[]; obra?: { id: string; prazoDias: number } };
 
 export const listaApi = {
-  /** GET /workflow/workflows — filtros do back: tipo e nome (contém). */
-  async listar(f: FiltrosListas = {}, signal?: AbortSignal): Promise<Pagina<ListaResumo>> {
+  /** GET /workflow/workflows — filtros do back: tipo e nome (contém). A obra da barra entra no cliente, salvo `ignorarFiltroObra`. */
+  async listar(f: FiltrosListas = {}, signal?: AbortSignal, opcoes?: { ignorarFiltroObra?: boolean }): Promise<Pagina<ListaResumo>> {
     const r = await http.json('GET', `${BASE}/workflows`, workflowPageSchema, {
       query: { type: f.tipo ? tipoParaApi(f.tipo) : undefined, name: f.nome || undefined, page: f.pagina, pageSize: f.porPagina },
       signal,
+      ignorarFiltroObra: opcoes?.ignorarFiltroObra,
     });
     return { itens: r.items.map(listaResumoDaApi), total: r.totalCount, pagina: r.page, porPagina: r.pageSize };
   },
@@ -68,6 +70,13 @@ export const listaApi = {
   /** Listas em uso na obra, na versão vigente de cada uma. */
   async daObra(obraId: string, signal?: AbortSignal): Promise<ListaDaObra[]> {
     return (await http.json('GET', `${BASE}/constructions/${obraId}/workflows`, constructionWorkflowListSchema, { signal })).map(listaDaObraDaApi);
+  },
+
+  /** Workflows da obra para esta empresa: a versão corrente e se ela já segue cada um. */
+  async daEmpresaNaObra(obraId: string, empresaId: string, signal?: AbortSignal): Promise<WorkflowDaEmpresaNaObra[]> {
+    return (
+      await http.json('GET', `${BASE}/constructions/${obraId}/enterprises/${empresaId}/workflows`, constructionEnterpriseWorkflowListSchema, { signal })
+    ).map(workflowDaEmpresaNaObraDaApi);
   },
 
   /** POST /workflow/constructions/{obraId}/workflows → quantas empresas da obra passaram a seguir a lista. */

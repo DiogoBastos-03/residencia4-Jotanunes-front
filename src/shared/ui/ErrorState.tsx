@@ -27,7 +27,7 @@ export function ErrorState({
     return (
       <div role="alert" className={cn('flex flex-wrap items-center gap-x-2 gap-y-1 bg-surface p-4 text-support text-ink-3', className)}>
         <Icon icon={ExclamationTriangleIcon} size={16} className="text-danger" />
-        <span>{strings.ui.errorState.compact}</span>
+        <span>{description === strings.ui.errorState.description ? strings.ui.errorState.compact : description}</span>
         <Button variant="link" size="sm" onClick={onRetry}>
           {strings.ui.errorState.retry}
         </Button>

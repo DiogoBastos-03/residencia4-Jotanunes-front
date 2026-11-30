@@ -7,9 +7,13 @@ const base = (fornecedorId: string) => `${PREFIXO}/enterprises/${fornecedorId}/a
 
 /** Módulo archive (3 rotas). */
 export const acervoApi = {
-  /** GET /enterprises/{id}/archive — grupos por escopo (empresa; um por funcionário). */
-  async listar(fornecedorId: string, filtros: FiltrosAcervo = {}, signal?: AbortSignal): Promise<GrupoAcervo[]> {
-    const r = await http.json('GET', base(fornecedorId), archiveResponseSchema, { query: filtrosAcervoParaApi(filtros), signal });
+  /** GET /enterprises/{id}/archive — grupos por escopo (empresa; um por funcionário). A obra da barra entra no cliente, salvo `ignorarFiltroObra`. */
+  async listar(fornecedorId: string, filtros: FiltrosAcervo = {}, signal?: AbortSignal, opcoes?: { ignorarFiltroObra?: boolean }): Promise<GrupoAcervo[]> {
+    const r = await http.json('GET', base(fornecedorId), archiveResponseSchema, {
+      query: filtrosAcervoParaApi(filtros),
+      signal,
+      ignorarFiltroObra: opcoes?.ignorarFiltroObra,
+    });
     return r.map(grupoAcervoDaApi);
   },
 

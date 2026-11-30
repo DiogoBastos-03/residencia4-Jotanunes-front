@@ -1,13 +1,16 @@
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ApiError, buscarTodasAsPaginas, queryKeys } from '@/shared/api';
+import { ApiError, buscarTodasAsPaginas, queryKeys, useFiltroObra, type OpcoesConsultaObra } from '@/shared/api';
 import type { TipoFornecimento } from '../common';
 import { listaApi, type ItemExigencia, type NovaListaApi } from './api';
 
-/** Listagem com os filtros do back (tipo e nome), todas as páginas até 200. */
-export function useListasApi(filtros: { tipo?: TipoFornecimento; nome?: string } = {}) {
+/** Listagem com os filtros do back (tipo e nome), todas as páginas até 200. `semFiltroGlobal` ignora a barra. */
+export function useListasApi(filtros: { tipo?: TipoFornecimento; nome?: string } = {}, opcoes: OpcoesConsultaObra = {}) {
+  const selecionada = useFiltroObra();
+  const obraGlobal = opcoes.semFiltroGlobal ? null : selecionada;
   return useQuery({
-    queryKey: queryKeys.listas.lista(filtros),
-    queryFn: ({ signal }) => buscarTodasAsPaginas((pagina, porPagina) => listaApi.listar({ ...filtros, pagina, porPagina }, signal)),
+    queryKey: queryKeys.listas.lista({ ...filtros, obraGlobal }),
+    queryFn: ({ signal }) =>
+      buscarTodasAsPaginas((pagina, porPagina) => listaApi.listar({ ...filtros, pagina, porPagina }, signal, { ignorarFiltroObra: opcoes.semFiltroGlobal })),
     // Ao trocar o filtro, a tabela atual fica até a nova chegar.
     placeholderData: keepPreviousData,
   });
@@ -23,6 +26,15 @@ export function useVersoesLista(id: number) {
 
 export function useListasDaObra(obraId: string) {
   return useQuery({ queryKey: queryKeys.listas.daObra(obraId), queryFn: ({ signal }) => listaApi.daObra(obraId, signal) });
+}
+
+/** Workflows da obra que esta empresa pode passar a seguir. Só busca com os dois ids. */
+export function useWorkflowsDaEmpresaNaObra(obraId: string, empresaId: string) {
+  return useQuery({
+    queryKey: queryKeys.listas.daEmpresaNaObra(obraId, empresaId),
+    queryFn: ({ signal }) => listaApi.daEmpresaNaObra(obraId, empresaId, signal),
+    enabled: obraId.length > 0 && empresaId.length > 0,
+  });
 }
 
 /** Listas de várias obras de uma vez (para saber que tipos cada obra já tem). */

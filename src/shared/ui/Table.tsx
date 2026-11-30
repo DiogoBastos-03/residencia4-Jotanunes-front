@@ -1,4 +1,4 @@
-import type { MouseEvent, ReactNode } from 'react';
+import { Fragment, type MouseEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { cn } from '@/shared/lib';
 import { strings } from '@/shared/strings';
@@ -7,7 +7,9 @@ import { ButtonLink } from './ButtonLink';
 
 export type TableColumn<T> = {
   key: string;
-  header: string;
+  header: ReactNode;
+  /** Rótulo do cartão móvel, quando `header` não é texto (ex.: caixa de seleção). */
+  mobileLabel?: string;
   cell: (row: T) => ReactNode;
   /** Largura fixa no desktop (classe de largura, ex.: 'w-50'). */
   width?: string;
@@ -32,6 +34,12 @@ export type TableAction<T> = {
   disabled?: (row: T) => boolean;
 };
 
+export type TableExpanded<T> = {
+  isExpanded: (row: T) => boolean;
+  onToggle: (row: T) => void;
+  render: (row: T) => ReactNode;
+};
+
 type TableProps<T> = {
   /** Descrição da tabela para leitores de tela. */
   caption: string;
@@ -43,6 +51,8 @@ type TableProps<T> = {
   rowTo?: (row: T) => string;
   /** Desligue quando a ação da linha é destrutiva (ex.: Remover) — aí só o botão age. */
   rowClick?: boolean;
+  /** Clique na linha abre o conteúdo logo abaixo dela. Tem prioridade sobre a navegação. */
+  expanded?: TableExpanded<T>;
   density?: 'default' | 'compact';
   className?: string;
 };
@@ -90,12 +100,21 @@ function ActionButton<T>({ action, row, mobile }: { action: TableAction<T>; row:
   );
 }
 
-/** Clique em qualquer ponto da linha dispara a ação — menos quando o clique já foi num controle. */
-function useRowClick<T>(action: TableAction<T> | undefined, rowTo: ((row: T) => string) | undefined) {
+/** Clique em qualquer ponto da linha dispara a ação — menos quando o clique já foi num controle ou no detalhe aberto. */
+function useRowClick<T>(
+  action: TableAction<T> | undefined,
+  rowTo: ((row: T) => string) | undefined,
+  onToggle: ((row: T) => void) | undefined,
+) {
   const navigate = useNavigate();
-  if (!action && !rowTo) return undefined;
+  if (!action && !rowTo && !onToggle) return undefined;
   return (event: MouseEvent<HTMLElement>, row: T) => {
     if (event.target instanceof Element && event.target.closest('a,button,input,select,textarea,label')) return;
+    if (onToggle && event.target instanceof Element && event.target.closest('[data-row-detail]')) return;
+    if (onToggle) {
+      onToggle(row);
+      return;
+    }
     if (rowTo) {
       navigate(rowTo(row));
       return;
@@ -122,11 +141,12 @@ function visibleCells<T>(columns: readonly TableColumn<T>[], row: T) {
 }
 
 /** Tabela no desktop; lista de cartões abaixo de 1024px. Sem zebra, sem rolagem lateral. */
-export function Table<T>({ caption, columns, rows, rowKey, action, rowTo, rowClick: linhaClicavel = true, density = 'default', className }: TableProps<T>) {
+export function Table<T>({ caption, columns, rows, rowKey, action, rowTo, rowClick: linhaClicavel = true, expanded, density = 'default', className }: TableProps<T>) {
   const compact = density === 'compact';
-  const clique = useRowClick(action, rowTo);
+  const clique = useRowClick(action, rowTo, expanded?.onToggle);
   const rowClick = linhaClicavel ? clique : undefined;
-  const clicavel = (row: T) => Boolean(rowClick) && (Boolean(rowTo) || !action?.disabled?.(row));
+  const clicavel = (row: T) => Boolean(rowClick) && (Boolean(expanded) || Boolean(rowTo) || !action?.disabled?.(row));
+  const colunasVisiveis = columns.length + (action ? 1 : 0);
   const titleColumn = columns.find((c) => c.mobile === 'title') ?? columns[0];
   const badgeColumn = columns.find((c) => c.mobile === 'badge');
   const fieldColumns = columns.filter(
@@ -161,64 +181,85 @@ export function Table<T>({ caption, columns, rows, rowKey, action, rowTo, rowCli
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => (
-              <tr
-                key={rowKey(row)}
-                onClick={rowClick ? (event) => rowClick(event, row) : undefined}
-                className={cn('border-b border-border last:border-b-0', clicavel(row) && 'interactive-row')}
-              >
-                {visibleCells(columns, row).map(({ column, span }) => (
-                  <td
-                    key={column.key}
-                    colSpan={span > 1 ? span : undefined}
-                    className={cn(
-                      compact ? 'h-10 px-3 py-2.5 text-support' : 'h-12 px-4 py-3 text-body',
-                      TONE[column.tone ?? 'muted'],
-                      column.nowrap && 'whitespace-nowrap',
-                    )}
+            {rows.map((row) => {
+              const aberto = expanded?.isExpanded(row) ?? false;
+              return (
+                <Fragment key={rowKey(row)}>
+                  <tr
+                    aria-expanded={expanded ? aberto : undefined}
+                    onClick={rowClick ? (event) => rowClick(event, row) : undefined}
+                    className={cn('border-b border-border last:border-b-0', clicavel(row) && 'interactive-row')}
                   >
-                    {column.cell(row)}
-                  </td>
-                ))}
-                {action && (
-                  <td className={cn('text-right', compact ? 'px-3 py-1' : 'px-4 py-2')}>
-                    <ActionButton action={action} row={row} mobile={false} />
-                  </td>
-                )}
-              </tr>
-            ))}
+                    {visibleCells(columns, row).map(({ column, span }) => (
+                      <td
+                        key={column.key}
+                        colSpan={span > 1 ? span : undefined}
+                        className={cn(
+                          compact ? 'h-10 px-3 py-2.5 text-support' : 'h-12 px-4 py-3 text-body',
+                          TONE[column.tone ?? 'muted'],
+                          column.nowrap && 'whitespace-nowrap',
+                        )}
+                      >
+                        {column.cell(row)}
+                      </td>
+                    ))}
+                    {action && (
+                      <td className={cn('text-right', compact ? 'px-3 py-1' : 'px-4 py-2')}>
+                        <ActionButton action={action} row={row} mobile={false} />
+                      </td>
+                    )}
+                  </tr>
+                  {aberto && expanded && (
+                    <tr className="border-b border-border bg-surface-2 last:border-b-0">
+                      <td colSpan={colunasVisiveis} className={compact ? 'px-3 py-3' : 'px-4 py-3'}>
+                        <div data-row-detail="">{expanded.render(row)}</div>
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              );
+            })}
           </tbody>
         </table>
       </div>
 
       <ul aria-label={caption} className="flex flex-col gap-2 lg:hidden">
-        {rows.map((row) => (
-          <li
-            key={rowKey(row)}
-            onClick={rowClick ? (event) => rowClick(event, row) : undefined}
-            className={cn('rounded-control border border-border bg-surface p-4', clicavel(row) && 'interactive-lift')}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0 text-body font-medium text-ink">{titleColumn?.cell(row)}</div>
-              {badgeColumn && <div className="flex-none">{badgeColumn.cell(row)}</div>}
-            </div>
-            {fieldColumns.length > 0 && (
-              <dl className="mt-3 grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2">
-                {fieldColumns.map((column) => (
-                  <div key={column.key} className="min-w-0">
-                    <dt className="text-label font-medium text-ink-3">{column.header}</dt>
-                    <dd className="mt-0.5 text-body break-words text-ink-2">{column.cell(row)}</dd>
-                  </div>
-                ))}
-              </dl>
-            )}
-            {action && (
-              <div className="mt-3">
-                <ActionButton action={action} row={row} mobile />
+        {rows.map((row) => {
+          const aberto = expanded?.isExpanded(row) ?? false;
+          return (
+            <li
+              key={rowKey(row)}
+              aria-expanded={expanded ? aberto : undefined}
+              onClick={rowClick ? (event) => rowClick(event, row) : undefined}
+              className={cn('rounded-control border border-border bg-surface p-4', clicavel(row) && 'interactive-lift')}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 text-body font-medium text-ink">{titleColumn?.cell(row)}</div>
+                {badgeColumn && <div className="flex-none">{badgeColumn.cell(row)}</div>}
               </div>
-            )}
-          </li>
-        ))}
+              {fieldColumns.length > 0 && (
+                <dl className="mt-3 grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2">
+                  {fieldColumns.map((column) => (
+                    <div key={column.key} className="min-w-0">
+                      <dt className="text-label font-medium text-ink-3">{column.mobileLabel ?? column.header}</dt>
+                      <dd className="mt-0.5 text-body break-words text-ink-2">{column.cell(row)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+              {action && (
+                <div className="mt-3">
+                  <ActionButton action={action} row={row} mobile />
+                </div>
+              )}
+              {aberto && expanded && (
+                <div data-row-detail="" className="mt-3 border-t border-border pt-3">
+                  {expanded.render(row)}
+                </div>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

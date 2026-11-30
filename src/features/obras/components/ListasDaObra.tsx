@@ -23,7 +23,7 @@ const COLUNAS: readonly TableColumn<ListaDaObra>[] = [
  */
 export function ListasDaObra({ obraId, nomeObra }: { obraId: string; nomeObra: string }) {
   const daObra = useListasDaObra(obraId);
-  const todas = useListasApi();
+  const todas = useListasApi({}, { semFiltroGlobal: true });
   const query = useResultado(daObra);
   const [vinculando, setVinculando] = useState(false);
 

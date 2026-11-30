@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { DocumentTextIcon, MagnifyingGlassIcon, PlusIcon } from '@heroicons/react/24/outline';
 import { useDefinicoesApi, useFormatosApi, type DefinicaoDocumento } from '@/entities/tipoDocumento';
 import { DrawerTipoDocumento, TiposDocumentoTabela } from '@/features/tiposDocumento';
+import { definirFiltroObra, useFiltroObra } from '@/shared/api';
 import { juntar, useDocumentTitle, useResultado } from '@/shared/lib';
 import { strings } from '@/shared/strings';
 import { AsyncContent, Button, EmptyState, PageHeader, SearchInput, SkeletonTable, Stack } from '@/shared/ui';
@@ -14,6 +15,7 @@ export function TiposDocumentoPage() {
   useDocumentTitle(t.title);
   const definicoes = useDefinicoesApi();
   const formatos = useFormatosApi();
+  const obraGlobal = useFiltroObra();
   const query = useResultado(
     juntar(definicoes, formatos, (d, f) => ({ tipos: d.itens, formatos: f })),
     { empty: { tipos: [], formatos: [] } },
@@ -39,7 +41,18 @@ export function TiposDocumentoPage() {
         query={query}
         skeleton={<SkeletonTable rows={5} columns={5} />}
         isEmpty={(r) => r.tipos.length === 0}
-        empty={<EmptyState icon={DocumentTextIcon} title={t.vazioTitle} description={t.vazioDescription} />}
+        empty={
+          obraGlobal ? (
+            <EmptyState
+              icon={MagnifyingGlassIcon}
+              title={t.semResultadoTitle}
+              description={t.semResultadoObra}
+              action={<Button onClick={() => definirFiltroObra(null)}>{t.limparFiltro}</Button>}
+            />
+          ) : (
+            <EmptyState icon={DocumentTextIcon} title={t.vazioTitle} description={t.vazioDescription} />
+          )
+        }
       >
         {(r) => {
           const termo = sem(busca.trim());

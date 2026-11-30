@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router';
 import type { TipoFornecimento } from '@/entities';
 import { useListasApi } from '@/entities/exigencias';
 import { ListasTabela } from '@/features/exigencias';
+import { definirFiltroObra, useFiltroObra } from '@/shared/api';
 import { paths, useDocumentTitle, useResultado } from '@/shared/lib';
 import { strings } from '@/shared/strings';
 import { AsyncContent, Button, ButtonLink, EmptyState, FilterBar, PageHeader, SearchInput, SkeletonTable, Stack } from '@/shared/ui';
@@ -38,8 +39,18 @@ export function ExigenciasPage() {
     );
 
   const filtros = { ...(tipo !== 'todos' ? { tipo } : {}), ...(nome ? { nome } : {}) };
-  const query = useResultado(useListasApi(filtros), { empty: { itens: [], total: 0, parcial: false } });
-  const filtrando = tipo !== 'todos' || nome !== '';
+  const obraGlobal = useFiltroObra();
+  const listas = useListasApi(filtros);
+  const query = useResultado(listas, { empty: { itens: [], total: 0, parcial: false } });
+  const filtrando = tipo !== 'todos' || nome !== '' || obraGlobal !== null;
+  // A lista anterior fica na tela na troca de filtro. Se ela estava vazia, isso não é “não há listas”.
+  const aguardandoTroca = listas.isPlaceholderData && !listas.isError && (listas.data?.itens.length ?? 0) === 0;
+
+  function limpar() {
+    setBusca('');
+    setParams({}, { replace: true });
+    definirFiltroObra(null);
+  }
 
   return (
     <Stack>
@@ -75,7 +86,7 @@ export function ExigenciasPage() {
         onChange={(v) => atualizar('tipo', v)}
       />
       <AsyncContent
-        query={query}
+        query={{ ...query, isLoading: query.isLoading || aguardandoTroca }}
         skeleton={<SkeletonTable rows={4} columns={2} />}
         isEmpty={(r) => r.itens.length === 0}
         empty={
@@ -83,17 +94,8 @@ export function ExigenciasPage() {
             <EmptyState
               icon={MagnifyingGlassIcon}
               title={t.semResultadoTitle}
-              description={t.semResultadoDescription}
-              action={
-                <Button
-                  onClick={() => {
-                    setBusca('');
-                    setParams({}, { replace: true });
-                  }}
-                >
-                  {t.limparFiltros}
-                </Button>
-              }
+              description={obraGlobal !== null && tipo === 'todos' && nome === '' ? t.semResultadoObra : t.semResultadoDescription}
+              action={<Button onClick={limpar}>{t.limparFiltros}</Button>}
             />
           ) : (
             <EmptyState

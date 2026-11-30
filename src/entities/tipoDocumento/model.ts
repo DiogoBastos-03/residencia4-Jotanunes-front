@@ -20,3 +20,12 @@ export type DefinicaoDocumentoDetalhe = DefinicaoDocumento & { criadoEm: IsoDate
 
 /** Limite do back (RNF03): 20 MB. */
 export const TAMANHO_MAX_BYTES = 20 * 1024 * 1024;
+
+/** O back aceita no máximo 10 documentos de exemplo por tipo. */
+export const MAX_EXEMPLOS = 10;
+
+/** Status ativo de score, na ordem em que as faixas são avaliadas. */
+export type StatusScore = { id: number; nome: string };
+
+/** Limites numéricos das faixas mais a lista de status que o cadastro tem de preencher. */
+export type RegrasScore = { min: number; max: number; passo: number; statuses: StatusScore[] };
