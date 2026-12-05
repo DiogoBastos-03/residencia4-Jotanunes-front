@@ -66,17 +66,38 @@ Alguns códigos não são alcançáveis por nenhuma entrada JSON (o 400 do ASP.N
 
 ### Vínculo empresa ↔ obra
 
-Mesma ordem do back: 400 → `CONSTRUCTION_NOT_FOUND` → `ENTERPRISE_ALREADY_IN_CONSTRUCTION` → `ENTERPRISE_NOT_FOUND` → `ENTERPRISE_INACTIVE`. O mock não tem workflows: devolve `assignedWorkFlowIds: []` e todos os tipos da empresa em `typesWithoutWorkflow`.
+Mesma ordem do back: 400 → `CONSTRUCTION_NOT_FOUND` → `ENTERPRISE_ALREADY_IN_CONSTRUCTION` → `ENTERPRISE_NOT_FOUND` → `ENTERPRISE_INACTIVE`. `workflowVersions` é opcional; se vier, vale a ordem do acompanhamento (item nulo, versão repetida, versão inexistente, duas versões do mesmo workflow, tipo da empresa, versão fora da obra, já segue). O 201 não tem corpo. Ao desvincular, o acompanhamento da obra encerra quando nenhuma outra obra da empresa usa aquele workflow.
 
 | Rota | Entrada | Resposta |
 |---|---|---|
-| POST `/construction/constructions/{id}/enterprises` | `{}`; `limitExpiresDays` fora de 1–9999 | 400 (`EnterpriseId`, `LimitExpiresDays`) |
+| POST `/construction/constructions/{id}/enterprises` | `{}`; item de `workflowVersions` sem versão ou com prazo fora de 1–9999 | 400 (`EnterpriseId`, `WorkflowVersions[i].…`) |
 | POST | obra que não existe | 404 `CONSTRUCTION_NOT_FOUND` |
 | POST | empresa já na obra | 409 `ENTERPRISE_ALREADY_IN_CONSTRUCTION` |
 | POST | empresa que não existe | 404 `ENTERPRISE_NOT_FOUND` |
 | POST | empresa bloqueada | 422 `ENTERPRISE_INACTIVE` |
 | POST | `X-Mock-Code: INVALID_LIMIT_EXPIRES_DAYS` | 422 (o 400 vem antes em qualquer entrada JSON) |
 | DELETE `/construction/constructions/{id}/enterprises/{empresa}` | vínculo que não existe (inclusive obra inexistente) | 404 `ENTERPRISE_NOT_IN_CONSTRUCTION` |
+| GET `/workflow/constructions/{obra}/enterprises/{empresa}/workflows` | obra ou empresa inexistente | 404 `CONSTRUCTION_NOT_FOUND` / `ENTERPRISE_NOT_FOUND` |
+| GET `…/enterprises/{empresa}/submissions` | obra ou empresa inexistente | 404 `CONSTRUCTION_NOT_FOUND` / `ENTERPRISE_NOT_FOUND` |
+| GET `…/submissions` | `limit` fora de 1–50 | 422 `INVALID_PAGE_SIZE` |
+| GET `…/submissions` | `cursor` vazio, ilegível ou de outra ordenação | 422 `INVALID_CURSOR` |
+| GET `…/submissions` | os dois existem e não há envio (empresa fora da obra, ou vínculo sem sorteio) | 200 `items: []`, `nextCursor: null` |
+| GET `…/submissions/{envio}/documents` | envio que a lista não gerou | 404 `WORKFLOW_SUBMISSION_NOT_FOUND` |
+| GET `…/submissions/{envio}/documents` | GUID inválido | 404 sem corpo |
+| GET `…/submissions/{envio}/documents` | envio da lista | 200 com três documentos (análise em colunas, sem análise, texto puro) |
+| GET `…/document-submissions/{id}/versions` | documento que a lista não gerou | 404 `DOCUMENT_SUBMISSION_NOT_FOUND` |
+| GET `…/document-submissions/{id}/versions` | GUID inválido | 404 sem corpo |
+| GET `…/document-submissions/{id}/versions` | `limit` fora de 1–50 | 422 `INVALID_PAGE_SIZE` |
+| GET `…/document-submissions/{id}/versions` | `cursor` vazio, ilegível ou de outro documento | 422 `INVALID_CURSOR` |
+| GET `…/document-submissions/{id}/versions` | `d1…` de um envio da lista | 200 com 25 versões (página de 20 e uma sobra); a primeira é a vigente |
+| GET `…/document-submissions/{id}/versions` | `d2…` | 200 com só a vigente, sem análise |
+| GET `…/document-submissions/{id}/versions` | `d3…` | 200 com três versões; `reason` e `requestedBy` se repetem |
+| GET `…/document-submissions/{id}/versions` | `d0…` com a cauda de um envio da lista | 200 `items: []`, `nextCursor: null` |
+| GET `/document-submission-versions/{id}/file` | versão que os documentos do envio não geraram | 404 `DOCUMENT_SUBMISSION_VERSION_NOT_FOUND` |
+| GET `/document-submission-versions/{id}/file` | GUID inválido | 404 sem corpo |
+| GET `/document-submission-versions/{id}/file` | versão vigente ou antiga gerada no histórico (`e{n}` + índice em 6 hex) | 200 PDF |
+
+A obra Centro Clínico Boa Viagem tem 25 envios por empresa vinculada (página de 20 e uma sobra). As outras obras têm de 0 a 4. `sortBy` padrão `LastSubmittedAt`, `sortDirection` padrão `Desc`. O `nextCursor` é opaco e só vale para a ordenação que o gerou.
 
 ### Módulo workflow (listas de exigências, tipos de documento, formatos)
 
@@ -117,13 +138,7 @@ O link de visualização aponta para `https://storage.mock.local/...` e expira e
 
 ### Painel de pendências
 
-O painel conta só as exigências **obrigatórias de documento da empresa** de cada fornecedor:
-- pendente = nunca enviada, ou com o último envio não aprovado;
-- a vencer = aprovada, vencendo em até 30 dias;
-- vencida = aprovada já vencida;
-- postergada = tem postergação ativa no mock.
-
-Empresa sem nada nessas situações não aparece.
+O painel agrupa por obra. Entra exigência de workflow em uso na obra, para empresa vinculada cujo tipo bate com o do workflow. O mesmo documento em dois workflows fica no de menor id. A classificação segue o back: aprovada na janela de 30 dias → a vencer; aprovada e válida → fora; postergação ativa → postergada; aprovada vencida → vencida; o resto → pendente. Obra sem nada nessas situações não aparece. Obra inexistente no detalhe → 404 `CONSTRUCTION_NOT_FOUND`. `?situation=Pending` (repetível) filtra o detalhe.
 
 | Rota | Entrada | Resposta |
 |---|---|---|

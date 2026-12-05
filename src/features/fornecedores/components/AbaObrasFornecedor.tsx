@@ -17,7 +17,7 @@ const COLUNAS: readonly TableColumn<ObraResumo>[] = [{ key: 'obra', header: t.co
  * Fornecedor bloqueado não tem "Vincular": o back recusa empresa inativa (ENTERPRISE_INACTIVE).
  */
 export function AbaObrasFornecedor({ ficha }: { ficha: FichaCadastral }) {
-  const todas = useObrasApi();
+  const todas = useObrasApi({ semFiltroGlobal: true });
   const [vinculando, setVinculando] = useState(false);
   const [desvinculando, setDesvinculando] = useState<AlvoDesvinculo | null>(null);
   const { cadastro } = ficha;

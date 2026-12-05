@@ -1,7 +1,6 @@
 import type { Pagina } from '../fornecedor/model';
 import type { ObraResumo } from './model';
-import type { TipoFornecimento } from '../common';
-import type { AddEnterpriseToConstructionRequest, AddEnterpriseToConstructionResponse, ConstructionListItem, ConstructionListQuery, ConstructionPage } from './schema';
+import type { AddEnterpriseToConstructionRequest, ConstructionListItem, ConstructionListQuery, ConstructionPage } from './schema';
 
 export function obraDaApi(dto: ConstructionListItem): ObraResumo {
   return { id: dto.constructionId, nome: dto.constructionName };
@@ -17,18 +16,18 @@ export function filtrosObrasParaApi(f: FiltrosObras): ConstructionListQuery {
   return { enterpriseId: f.fornecedorId, page: f.pagina, pageSize: f.porPagina };
 }
 
-export type DadosVinculo = { fornecedorId: string; prazoDias: number };
+/** Versão de workflow da obra que a empresa passa a seguir neste vínculo. */
+export type WorkflowDoVinculo = { versaoId: string; prazoDias: number };
+
+/** Sem `workflows`, ou com a lista vazia, a empresa só entra na obra. */
+export type DadosVinculo = { fornecedorId: string; workflows?: readonly WorkflowDoVinculo[] };
 
 export function vinculoParaApi(d: DadosVinculo): AddEnterpriseToConstructionRequest {
-  return { enterpriseId: d.fornecedorId, limitExpiresDays: d.prazoDias };
-}
-
-/** O que o vínculo fez: quantos workflows da obra a empresa passou a seguir e quais tipos dela ficaram sem workflow. */
-export type ResultadoVinculo = { workflowsAtribuidos: number; tiposSemWorkflow: TipoFornecimento[] };
-
-export function resultadoVinculoDaApi(dto: AddEnterpriseToConstructionResponse): ResultadoVinculo {
+  const workflows = d.workflows ?? [];
   return {
-    workflowsAtribuidos: dto.assignedWorkFlowIds.length,
-    tiposSemWorkflow: dto.typesWithoutWorkflow.map((t): TipoFornecimento => (t === 1 ? 'material' : 'servico')),
+    enterpriseId: d.fornecedorId,
+    ...(workflows.length > 0
+      ? { workflowVersions: workflows.map((w) => ({ workflowVersionId: w.versaoId, limitExpiresDays: w.prazoDias })) }
+      : {}),
   };
 }

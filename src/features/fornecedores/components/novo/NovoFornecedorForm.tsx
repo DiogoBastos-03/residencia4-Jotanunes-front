@@ -15,12 +15,10 @@ import { SeletorTipos } from './SeletorTipos';
 
 const t = strings.pages.fornecedorNovo;
 
-const VAZIO: NovoFornecedor = { cnpj: '', razaoSocial: '', telefone: '', email: '', tipos: [], obraId: '', prazoDias: '' };
+const VAZIO: NovoFornecedor = { cnpj: '', razaoSocial: '', telefone: '', email: '', tipos: [], obraId: '' };
 
 function validar(d: NovoFornecedor): ErrosFormFornecedor {
-  const prazo = Number(d.prazoDias);
-  const prazoOk = !d.obraId || (Number.isInteger(prazo) && prazo >= 1 && prazo <= 9999);
-  return { cnpj: validarCnpj(d.cnpj), ...validarDados(d), prazo: prazoOk ? undefined : strings.errosApi.porCampo.prazo };
+  return { cnpj: validarCnpj(d.cnpj), ...validarDados(d) };
 }
 
 /**
@@ -36,7 +34,7 @@ export function NovoFornecedorForm() {
   const [params] = useSearchParams();
   const cadastro = useCadastrarFornecedor();
   const vinculo = useVincularFornecedor();
-  const obras = useObrasApi();
+  const obras = useObrasApi({ semFiltroGlobal: true });
   const enviando = cadastro.isPending || vinculo.isPending;
   const { showToast } = useToast();
   const navigate = useNavigate();
@@ -88,7 +86,7 @@ export function NovoFornecedorForm() {
     }
     const obra = nomeObra(dados.obraId);
     try {
-      await vinculo.mutateAsync({ obraId: dados.obraId, fornecedorId: id, prazoDias: Number(dados.prazoDias) });
+      await vinculo.mutateAsync({ obraId: dados.obraId, fornecedorId: id });
     } catch (e) {
       // Falha parcial: o fornecedor existe, o vínculo não. A ficha mostra o estado real.
       showToast(t.toastVinculoFalhou(razao, obra, mensagemDoErro(e)), 'error');

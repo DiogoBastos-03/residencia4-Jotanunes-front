@@ -13,3 +13,6 @@ export type ListaDetalhe = ListaResumo & { criadaEm: IsoDate; atualizadaEm: IsoD
 
 /** Lista em uso numa obra, na versão que a obra segue. */
 export type ListaDaObra = ListaResumo & { versaoId: string; versao: number };
+
+/** Workflow da obra que a empresa pode passar a seguir. `jaSegue` trava a escolha: ela já o acompanha. */
+export type WorkflowDaEmpresaNaObra = ListaResumo & { versaoId: string; jaSegue: boolean };

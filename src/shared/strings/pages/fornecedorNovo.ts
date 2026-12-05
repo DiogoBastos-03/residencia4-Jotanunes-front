@@ -38,11 +38,9 @@ export const fornecedorNovoPage = {
   },
   obra: {
     title: '3. Obra (opcional)',
-    description: 'Se já souber a obra, o fornecedor é vinculado logo depois de cadastrado.',
+    description: 'Se já souber a obra, o fornecedor entra nela logo depois de cadastrado. Os workflows são escolhidos ao vincular, na ficha da obra ou na aba Obras.',
     obra: 'Obra',
     nenhuma: 'Nenhuma agora',
-    prazo: 'Prazo de entrega dos documentos (dias)',
-    prazoHint: 'De 1 a 9999 dias, contados a partir do vínculo.',
   },
   toastVinculado: (razao: string, obra: string) => `${razao} cadastrado e vinculado a ${obra}`,
   toastVinculoFalhou: (razao: string, obra: string, motivo: string) =>

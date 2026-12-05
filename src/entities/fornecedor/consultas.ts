@@ -1,16 +1,19 @@
 import { useQuery } from '@tanstack/react-query';
-import { buscarTodasAsPaginas, queryKeys } from '@/shared/api';
+import { buscarTodasAsPaginas, queryKeys, useFiltroObra, type OpcoesConsultaObra } from '@/shared/api';
 import { fornecedorApi } from './api';
 import type { FornecedorCadastro } from './model';
 
 /** A listagem completa (todas as páginas). Busca e filtros são aplicados no front. */
 const TODAS = { todas: true } as const;
 
-/** Todos os fornecedores (GET /enterprises, página a página, até 200). */
-export function useFornecedoresApi() {
+/** Todos os fornecedores (GET /enterprises, página a página, até 200). `semFiltroGlobal` ignora a barra. */
+export function useFornecedoresApi(opcoes: OpcoesConsultaObra = {}) {
+  const selecionada = useFiltroObra();
+  const obraGlobal = opcoes.semFiltroGlobal ? null : selecionada;
   return useQuery({
-    queryKey: queryKeys.fornecedores.lista(TODAS),
-    queryFn: ({ signal }) => buscarTodasAsPaginas((pagina, porPagina) => fornecedorApi.listar({ pagina, porPagina }, signal)),
+    queryKey: queryKeys.fornecedores.lista({ ...TODAS, obraGlobal }),
+    queryFn: ({ signal }) =>
+      buscarTodasAsPaginas((pagina, porPagina) => fornecedorApi.listar({ pagina, porPagina }, signal, { ignorarFiltroObra: opcoes.semFiltroGlobal })),
   });
 }
 

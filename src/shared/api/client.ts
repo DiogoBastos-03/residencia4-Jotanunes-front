@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 import { env } from '@/shared/config/env';
+import { obterFiltroObra, parametroFiltroObraParaRota } from './filtroObra';
 import { acompanharLentidao } from './lentidao';
 import { ApiError } from './problem';
 
@@ -16,6 +17,8 @@ export type OpcoesRequisicao = {
   body?: unknown;
   signal?: AbortSignal;
   timeoutMs?: number;
+  /** A obra escolhida na barra não entra nesta chamada. */
+  ignorarFiltroObra?: boolean;
 };
 
 // ——— Instrumentação (só para a rota de verificação /_api) ———
@@ -52,6 +55,23 @@ function montarUrl(caminho: string, query: OpcoesRequisicao['query']): string {
   return `${env.apiUrl}${caminho}${qs ? `?${qs}` : ''}`;
 }
 
+function jaInformado(valor: ValorQuery | undefined): boolean {
+  if (valor === undefined || valor === null) return false;
+  return !Array.isArray(valor) || valor.length > 0;
+}
+
+/**
+ * Nas dez listagens, a obra da barra vira query — `constructionIds` em /enterprises,
+ * `constructionId` nas outras. Um filtro que a chamada já mandou tem preferência.
+ */
+function queryComFiltroObra(metodo: string, caminho: string, opcoes: OpcoesRequisicao): OpcoesRequisicao['query'] {
+  if (opcoes.ignorarFiltroObra) return opcoes.query;
+  const parametro = parametroFiltroObraParaRota(metodo, caminho);
+  const obraId = obterFiltroObra();
+  if (!parametro || !obraId || jaInformado(opcoes.query?.[parametro])) return opcoes.query;
+  return { ...opcoes.query, [parametro]: parametro === 'constructionIds' ? [obraId] : obraId };
+}
+
 async function lerCorpo(res: Response): Promise<unknown> {
   if (res.status === 204) return undefined;
   const texto = await res.text();
@@ -69,15 +89,18 @@ async function lerCorpo(res: Response): Promise<unknown> {
 async function requisitar(metodo: string, caminho: string, opcoes: OpcoesRequisicao = {}): Promise<Response> {
   const timeout = AbortSignal.timeout(opcoes.timeoutMs ?? TIMEOUT_MS);
   const signal = opcoes.signal ? AbortSignal.any([opcoes.signal, timeout]) : timeout;
+  const formulario = typeof FormData !== 'undefined' && opcoes.body instanceof FormData;
   const headers: Record<string, string> = { Accept: 'application/json' };
-  if (opcoes.body !== undefined) headers['Content-Type'] = 'application/json';
+  // FormData define o boundary sozinho; um Content-Type fixo quebra o multipart.
+  if (opcoes.body !== undefined && !formulario) headers['Content-Type'] = 'application/json';
   if (cenarioMock) headers['X-Mock-Code'] = cenarioMock;
-  const url = montarUrl(caminho, opcoes.query);
+  const url = montarUrl(caminho, queryComFiltroObra(metodo, caminho, opcoes));
 
   let res: Response;
   const terminou = acompanharLentidao();
   try {
-    res = await fetch(url, { method: metodo, headers, body: opcoes.body === undefined ? undefined : JSON.stringify(opcoes.body), signal });
+    const body: BodyInit | undefined = formulario ? (opcoes.body as FormData) : opcoes.body === undefined ? undefined : JSON.stringify(opcoes.body);
+    res = await fetch(url, { method: metodo, headers, body, signal });
   } catch (erro) {
     // Cancelamento pedido por quem chamou (ex.: TanStack Query) segue como AbortError.
     if (opcoes.signal?.aborted) throw erro;

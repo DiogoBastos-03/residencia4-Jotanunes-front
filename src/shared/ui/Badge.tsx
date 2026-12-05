@@ -27,9 +27,12 @@ export const STATUS_TONE: Record<StatusKey, Tone> = {
   comPendencia: 'warn',
   semLista: 'warn',
   reprovado: 'danger',
+  cancelado: 'review',
+  revisaoSolicitada: 'warn',
   bloqueado: 'danger',
   urgente: 'danger',
   vencido: 'expired',
+  postergado: 'review',
   funcionarios: 'primary',
 };
 

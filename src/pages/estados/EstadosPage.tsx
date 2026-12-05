@@ -14,13 +14,13 @@ const t = strings.pages.estados;
 export function EstadosPage() {
   useDocumentTitle(t.title);
   // Os exemplos (fornecedor, obra, bloqueado…) saem das respostas da API.
-  const fornecedores = useFornecedoresApi();
-  const obras = useObrasApi();
+  const fornecedores = useFornecedoresApi({ semFiltroGlobal: true });
+  const obras = useObrasApi({ semFiltroGlobal: true });
   const vinculos = useVinculosApi(obras.data?.itens);
   const f = fornecedores.data?.itens;
   const o = obras.data?.itens;
   const v = vinculos.data;
-  const listaId = useListasApi().data?.itens[0]?.id ?? null;
+  const listaId = useListasApi({}, { semFiltroGlobal: true }).data?.itens[0]?.id ?? null;
   const catalogo = useMemo(() => montarCatalogo({ fornecedores: f ?? [], obras: o ?? [], vinculos: v ?? [], listaId }), [f, o, v, listaId]);
   const carregando = !f || !o || !v;
   const total = catalogo.reduce((n, g) => n + g.entradas.length, 0);

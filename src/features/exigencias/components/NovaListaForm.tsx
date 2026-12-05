@@ -22,8 +22,8 @@ export function NovaListaForm() {
   const navigate = useNavigate();
   const { showToast } = useToast();
   const criar = useCriarLista();
-  const definicoes = useDefinicoesApi();
-  const obras = useObrasApi();
+  const definicoes = useDefinicoesApi({ semFiltroGlobal: true });
+  const obras = useObrasApi({ semFiltroGlobal: true });
   const obraIds = obras.data?.itens.map((o) => o.id) ?? [];
   const listasDasObras = useListasDasObras(obraIds);
 

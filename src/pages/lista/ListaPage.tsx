@@ -22,7 +22,7 @@ export function ListaPage() {
   const listaId = Number(id);
   const detalhe = useListaDetalhe(listaId);
   const versoes = useVersoesLista(listaId);
-  const definicoes = useDefinicoesApi();
+  const definicoes = useDefinicoesApi({ semFiltroGlobal: true });
   const formatos = useFormatosApi();
   const [renomeando, setRenomeando] = useState(false);
   const [editando, setEditando] = useState(false);

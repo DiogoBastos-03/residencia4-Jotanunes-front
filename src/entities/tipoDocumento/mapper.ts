@@ -1,15 +1,18 @@
 import { momentoDeUtc } from '../lib/datasApi';
-import type { DefinicaoDocumento, DefinicaoDocumentoDetalhe, FormatoArquivo } from './model';
-import type {
-  CreateDocumentDefinitionRequest,
-  DocumentDefinitionDetail,
-  DocumentDefinitionListItem,
-  DocumentFormat,
-  UpdateDocumentDefinitionRequest,
-} from './schema';
+import type { DefinicaoDocumento, DefinicaoDocumentoDetalhe, FormatoArquivo, RegrasScore } from './model';
+import type { DocumentDefinitionDetail, DocumentDefinitionListItem, DocumentFormat, ScoreRules, UpdateDocumentDefinitionRequest } from './schema';
 
 export function formatoDaApi(dto: DocumentFormat): FormatoArquivo {
   return { id: dto.documentFormatId, nome: dto.name, icone: dto.icon, tipo: dto.type };
+}
+
+export function regrasScoreDaApi(dto: ScoreRules): RegrasScore {
+  return {
+    min: dto.min,
+    max: dto.max,
+    passo: dto.step,
+    statuses: dto.statuses.map((s) => ({ id: s.scoreStatusId, nome: s.name })),
+  };
 }
 
 export function definicaoDaApi(dto: DocumentDefinitionListItem): DefinicaoDocumento {
@@ -30,15 +33,35 @@ export function definicaoDetalheDaApi(dto: DocumentDefinitionDetail): DefinicaoD
 
 export type DadosDefinicao = Omit<DefinicaoDocumento, 'id'>;
 
-export function novaDefinicaoParaApi(d: DadosDefinicao): CreateDocumentDefinitionRequest {
-  return {
-    name: d.nome.trim(),
-    description: d.descricao.trim(),
-    maxSizeBytes: d.tamanhoMaxBytes,
-    canReuse: d.reaproveitavel,
-    expiresInDays: d.validadeDias,
-    acceptedFormatIds: d.formatoIds,
-  };
+/** Uma faixa já validada. min e max são frações de 0 a 1 (0,19 → 0.19). */
+export type FaixaScore = { statusId: number; min: number; max: number };
+
+/** O que o POST multipart exige além dos campos editáveis. */
+export type DadosCriacaoDefinicao = DadosDefinicao & { exemplos: readonly File[]; faixas: readonly FaixaScore[] };
+
+/** Número com duas casas, montado pelos centésimos para o JSON não ganhar erro de binário. */
+function jsonScore(valor: number): string {
+  const centavos = Math.round(valor * 100);
+  const abs = Math.abs(centavos);
+  return `${centavos < 0 ? '-' : ''}${Math.trunc(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
+}
+
+/** multipart: exemplos repetidos em `examples` e faixas num JSON em `scoreGoals`. */
+export function novaDefinicaoParaForm(d: DadosCriacaoDefinicao): FormData {
+  const form = new FormData();
+  form.set('name', d.nome.trim());
+  form.set('description', d.descricao.trim());
+  form.set('maxSizeBytes', String(d.tamanhoMaxBytes));
+  form.set('canReuse', d.reaproveitavel ? 'true' : 'false');
+  if (d.validadeDias !== null) form.set('expiresInDays', String(d.validadeDias));
+  for (const id of d.formatoIds) form.append('acceptedFormatIds', String(id));
+  for (const arquivo of d.exemplos) form.append('examples', arquivo, arquivo.name);
+  const faixas = [...d.faixas].sort((a, b) => a.statusId - b.statusId);
+  form.set(
+    'scoreGoals',
+    `[${faixas.map((f) => `{"scoreStatusId":${f.statusId},"minScore":${jsonScore(f.min)},"maxScore":${jsonScore(f.max)}}`).join(',')}]`,
+  );
+  return form;
 }
 
 /** Só o que mudou. Validade: dias → expiresInDays; "não vence" → neverExpires (nunca os dois). */

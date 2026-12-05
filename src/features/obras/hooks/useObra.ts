@@ -8,7 +8,7 @@ import type { FichaObra } from '../types';
  * fornecedores vinculados (GET /enterprises?constructionIds=<obra>). `null` se a obra não está na listagem.
  */
 export function useObra(id: string): QueryResult<FichaObra | null> {
-  const obras = useObrasApi();
+  const obras = useObrasApi({ semFiltroGlobal: true });
   const fornecedores = useFornecedoresDaObra(id);
   const consulta = juntar(obras, fornecedores, (o, f): FichaObra | null => {
     const obra = o.itens.find((x) => x.id === id);

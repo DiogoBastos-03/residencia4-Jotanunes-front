@@ -24,10 +24,10 @@ export const fornecedorApi = {
     return r.enterpriseId;
   },
 
-  /** GET /enterprises (paginado, até 50 por página). */
-  async listar(filtros: FiltrosFornecedores = {}, signal?: AbortSignal): Promise<Pagina<FornecedorResumo>> {
+  /** GET /enterprises (paginado, até 50 por página). A obra da barra entra como constructionIds, salvo `ignorarFiltroObra`. */
+  async listar(filtros: FiltrosFornecedores = {}, signal?: AbortSignal, opcoes?: { ignorarFiltroObra?: boolean }): Promise<Pagina<FornecedorResumo>> {
     const q = filtrosParaApi(filtros);
-    return paginaFornecedoresDaApi(await http.json('GET', BASE, enterprisePageSchema, { query: q, signal }));
+    return paginaFornecedoresDaApi(await http.json('GET', BASE, enterprisePageSchema, { query: q, signal, ignorarFiltroObra: opcoes?.ignorarFiltroObra }));
   },
 
   /** GET /enterprises/{id}. */

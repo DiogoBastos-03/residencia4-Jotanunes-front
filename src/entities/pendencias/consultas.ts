@@ -1,13 +1,27 @@
 import { useQuery } from '@tanstack/react-query';
-import { queryKeys } from '@/shared/api';
+import { queryKeys, useFiltroObra } from '@/shared/api';
 import { pendenciasApi } from './api';
+import { situacoesCanonicas, type SituacaoPendencia } from './model';
 
-/** GET /pending-panel — não é paginado; o back calcula na hora (situação derivada, nunca gravada). */
+/** GET /pending-panel — não é paginado; o back calcula na hora (situação derivada, nunca gravada). A barra restringe à obra escolhida. */
 export function usePainelPendencias() {
-  return useQuery({ queryKey: queryKeys.pendencias.painel(), queryFn: ({ signal }) => pendenciasApi.painel(signal) });
+  const obraGlobal = useFiltroObra();
+  return useQuery({ queryKey: queryKeys.pendencias.painel(obraGlobal), queryFn: ({ signal }) => pendenciasApi.painel(signal) });
+}
+
+/**
+ * GET /pending-panel/constructions/{obraId}. A query key usa as situações na ordem dos cards,
+ * para o mesmo conjunto reaproveitar o cache.
+ */
+export function usePendenciasDaObra(obraId: string, situacoes: readonly SituacaoPendencia[], enabled = true) {
+  const canonicas = situacoesCanonicas(situacoes);
+  return useQuery({
+    queryKey: queryKeys.pendencias.daObra(obraId, canonicas),
+    queryFn: ({ signal }) => pendenciasApi.daObra(obraId, canonicas, signal),
+    enabled: enabled && obraId.length > 0,
+  });
 }
 
 // Postergar e cancelar postergação: só a camada de API (pendenciasApi.postergar / cancelarPostergacao),
-// sem hook nem tela. As rotas pedem o id do envio mais recente do documento, e nenhuma rota da API
-// devolve envios hoje (acervo dá 500, a fila de análise vem vazia, o painel não traz ids). Quando houver,
-// a mutação entra aqui, invalidando queryKeys.pendencias.todos. Ver INTEGRACAO.md.
+// sem hook nem tela. O detalhe da obra devolve o id do envio; a ação entra aqui quando a tela passar
+// a oferecê-la, invalidando queryKeys.pendencias.todos.

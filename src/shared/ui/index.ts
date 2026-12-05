@@ -34,7 +34,7 @@ export { SkeletonMetricStrip } from './SkeletonMetricStrip';
 export { SkeletonRegion } from './SkeletonRegion';
 export { SkeletonTable } from './SkeletonTable';
 export { Stack } from './Stack';
-export { Table, type TableAction, type TableColumn } from './Table';
+export { Table, type TableAction, type TableColumn, type TableExpanded } from './Table';
 export { Tabs, type TabItem } from './Tabs';
 export { Tag } from './Tag';
 export { Text } from './Text';
