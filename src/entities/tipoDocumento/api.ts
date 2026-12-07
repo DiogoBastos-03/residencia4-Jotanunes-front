@@ -31,10 +31,26 @@ export const tipoDocumentoApi = {
     return definicaoDetalheDaApi(await http.json('GET', `${BASE}/document-definitions/${id}`, documentDefinitionDetailSchema, { signal }));
   },
 
-  /** POST multipart → id criado. Exemplos e faixas só existem na criação. */
+  /** POST multipart → id criado. Faixas só existem na criação; os exemplos mudam depois pelo PUT …/examples. */
   async criar(dados: DadosCriacaoDefinicao, signal?: AbortSignal): Promise<string> {
     const r = await http.json('POST', `${BASE}/document-definitions`, createDocumentDefinitionResponseSchema, { body: novaDefinicaoParaForm(dados), signal });
     return r.documentDefinitionId;
+  },
+
+  /**
+   * PUT multipart …/examples. Ficam os `manter` mais os `novos`; o resto sai do banco e do storage.
+   * O total precisa ficar entre 1 e 10. Responde 204: a lista nova vem do GET do tipo.
+   */
+  async trocarExemplos(id: string, manter: readonly string[], novos: readonly File[], signal?: AbortSignal): Promise<void> {
+    const form = new FormData();
+    for (const exemploId of manter) form.append('keepExampleIds', exemploId);
+    for (const arquivo of novos) form.append('examples', arquivo, arquivo.name);
+    await http.semCorpo('PUT', `${BASE}/document-definitions/${id}/examples`, { body: form, signal });
+  },
+
+  /** GET …/examples/{exemploId}/file. Binário do exemplo gravado, servido pela API (não pelo storage). */
+  arquivoExemplo(id: string, exemploId: string, signal?: AbortSignal): Promise<{ blob: Blob; nomeArquivo: string }> {
+    return http.arquivo('GET', `${BASE}/document-definitions/${id}/examples/${exemploId}/file`, 'exemplo', { signal });
   },
 
   /** PATCH só com o que mudou. Resolve false sem chamar a API quando nada mudou. */

@@ -40,6 +40,16 @@ export function useVersoesDoDocumento(documentoId: string) {
   });
 }
 
+/** Formulário do documento, para abrir a página do envio a partir de uma pendência. */
+export function useEnvioDoDocumento(documentoId: string) {
+  return useQuery({
+    queryKey: queryKeys.envios.envioDoDocumento(documentoId),
+    queryFn: ({ signal }) => enviosApi.envioDoDocumento(documentoId, signal),
+    enabled: documentoId.length > 0,
+    staleTime: Infinity,
+  });
+}
+
 /** Arquivo da versão. Só busca com o modal aberto; o blob sai do cache quando ele fecha. */
 export function useArquivoDaVersao(versaoId: string | null) {
   return useQuery({

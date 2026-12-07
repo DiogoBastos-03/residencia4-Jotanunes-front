@@ -58,8 +58,8 @@ export type CreateWorkflowRequest = {
 export const createWorkflowResponseSchema = z.object({
   workFlowId: z.number().int(),
   workFlowVersionId: guid,
-  /** Empresas da obra vinculadas à lista; vazio sem obra. */
-  assignedEnterpriseIds: z.array(guid),
+  /** Empresas da obra vinculadas à lista. Sem obra a API local nem manda o campo: vale vazio. */
+  assignedEnterpriseIds: z.array(guid).nullish().transform((ids) => ids ?? []),
 });
 
 export const workflowVersionResponseSchema = z.object({ workFlowId: z.number().int(), workFlowVersionId: guid, version: z.number() });

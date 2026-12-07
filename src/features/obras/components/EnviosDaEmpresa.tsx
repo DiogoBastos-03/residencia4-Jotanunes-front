@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronDownIcon, ChevronRightIcon, ClipboardDocumentListIcon } from '@heroicons/react/24/outline';
+import { ClipboardDocumentListIcon } from '@heroicons/react/24/outline';
 import {
   ORDENACAO_PADRAO,
   useEnviosDaEmpresa,
@@ -9,11 +9,10 @@ import {
   type SituacaoEnvio,
 } from '@/entities/envios';
 import { ApiError } from '@/shared/api';
-import { formatDate, useResultado } from '@/shared/lib';
+import { formatDate, paths, useResultado } from '@/shared/lib';
 import { strings, type StatusKey } from '@/shared/strings';
 import { numeroVersao } from '@/shared/strings/pages/exigencias';
-import { AsyncContent, Badge, EmptyState, ErrorState, FilterBar, Icon, Inline, Mono, SkeletonTable, Stack, Table, Text, type TableColumn } from '@/shared/ui';
-import { DocumentosDoEnvio } from './DocumentosDoEnvio';
+import { AsyncContent, Badge, EmptyState, ErrorState, FilterBar, Inline, Mono, SkeletonTable, Stack, Table, Text, type TableColumn } from '@/shared/ui';
 
 const t = strings.pages.obra.fornecedores.envios;
 
@@ -25,35 +24,13 @@ const STATUS: Record<SituacaoEnvio, StatusKey> = {
   revisaoSolicitada: 'revisaoSolicitada',
 };
 
-function colunasDoEnvio(aberta: string | null, alternar: (id: string) => void): readonly TableColumn<EnvioFormulario>[] {
-  return [
-    {
-      key: 'formulario',
-      header: t.colunas.formulario,
-      tone: 'strong',
-      mobile: 'title',
-      cell: (item) => {
-        const aberto = aberta === item.id;
-        return (
-          <button
-            type="button"
-            aria-expanded={aberto}
-            aria-label={aberto ? t.recolher(item.workflowNome) : t.expandir(item.workflowNome)}
-            onClick={() => alternar(item.id)}
-            className="focus-ring inline-flex max-w-full items-center gap-2 rounded-control text-left font-medium text-ink"
-          >
-            <Icon icon={aberto ? ChevronDownIcon : ChevronRightIcon} size={16} className="row-affordance" />
-            <span className="min-w-0">{item.workflowNome}</span>
-          </button>
-        );
-      },
-    },
-    { key: 'versao', header: t.colunas.versao, nowrap: true, cell: (item) => <Mono>{t.versao(numeroVersao(item.workflowVersao))}</Mono> },
-    { key: 'situacao', header: t.colunas.situacao, mobile: 'badge', cell: (item) => <Badge status={STATUS[item.situacao]} /> },
-    { key: 'criacao', header: t.colunas.criacao, nowrap: true, cell: (item) => <Mono>{formatDate(item.criadoEm, 'dateTime')}</Mono> },
-    { key: 'ultimoEnvio', header: t.colunas.ultimoEnvio, nowrap: true, cell: (item) => <Mono>{formatDate(item.ultimoEnvioEm, 'dateTime')}</Mono> },
-  ];
-}
+const COLUNAS: readonly TableColumn<EnvioFormulario>[] = [
+  { key: 'formulario', header: t.colunas.formulario, tone: 'strong', mobile: 'title', cell: (item) => item.workflowNome },
+  { key: 'versao', header: t.colunas.versao, nowrap: true, cell: (item) => <Mono>{t.versao(numeroVersao(item.workflowVersao))}</Mono> },
+  { key: 'situacao', header: t.colunas.situacao, mobile: 'badge', cell: (item) => <Badge status={STATUS[item.situacao]} /> },
+  { key: 'criacao', header: t.colunas.criacao, nowrap: true, cell: (item) => <Mono>{formatDate(item.criadoEm, 'dateTime')}</Mono> },
+  { key: 'ultimoEnvio', header: t.colunas.ultimoEnvio, nowrap: true, cell: (item) => <Mono>{formatDate(item.ultimoEnvioEm, 'dateTime')}</Mono> },
+];
 
 /** Dispara quando o elemento entra na tela. Fica quieto enquanto `ativo` é falso, para não pedir a próxima página no meio de uma busca. */
 function useAoEntrarNaTela(ativo: boolean, aoEntrar: () => void) {
@@ -78,10 +55,9 @@ type EnviosDaEmpresaProps = {
   empresaNome: string;
 };
 
-/** Formulários que a empresa já enviou nesta obra. A linha abre os documentos; a ordenação recomeça a lista. */
+/** Formulários que a empresa já enviou nesta obra. A linha abre a página dos documentos; a ordenação recomeça a lista. */
 export function EnviosDaEmpresa({ obraId, empresaId, empresaNome }: EnviosDaEmpresaProps) {
   const [ordenacao, setOrdenacao] = useState(ORDENACAO_PADRAO);
-  const [aberto, setAberto] = useState<string | null>(null);
   const infinita = useEnviosDaEmpresa(obraId, empresaId, ordenacao);
   const itens = infinita.data?.pages.flatMap((pagina) => pagina.itens);
   const resultado = useResultado({
@@ -97,10 +73,6 @@ export function EnviosDaEmpresa({ obraId, empresaId, empresaNome }: EnviosDaEmpr
   }, [infinita]);
   const seguir = Boolean(infinita.hasNextPage) && !infinita.isFetchingNextPage && !infinita.isFetchNextPageError;
   const sentinela = useAoEntrarNaTela(seguir, pedirMais);
-
-  function alternar(id: string) {
-    setAberto((atual) => (atual === id ? null : id));
-  }
 
   return (
     <Stack gap="sm">
@@ -136,14 +108,14 @@ export function EnviosDaEmpresa({ obraId, empresaId, empresaNome }: EnviosDaEmpr
           <Stack gap="sm">
             <Table
               caption={t.caption(empresaNome)}
-              columns={colunasDoEnvio(aberto, alternar)}
+              columns={COLUNAS}
               rows={lista}
               rowKey={(item) => item.id}
               density="compact"
-              expanded={{
-                isExpanded: (item) => aberto === item.id,
-                onToggle: (item) => alternar(item.id),
-                render: (item) => <DocumentosDoEnvio envioId={item.id} formularioNome={item.workflowNome} />,
+              action={{
+                label: () => t.abrir,
+                describe: (item) => item.workflowNome,
+                to: (item) => paths.envioDaObra(obraId, empresaId, item.id, { lista: item.workflowNome }),
               }}
             />
             {infinita.isFetchingNextPage && (

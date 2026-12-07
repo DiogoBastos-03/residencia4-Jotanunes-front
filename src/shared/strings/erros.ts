@@ -74,6 +74,8 @@ export const errosApi = {
     EXAMPLE_TOO_LARGE: 'O documento de exemplo passa do tamanho máximo deste tipo.',
     EXAMPLE_FORMAT_NOT_ACCEPTED: 'O documento de exemplo não está em um dos formatos aceitos.',
     DUPLICATED_EXAMPLE: 'O mesmo arquivo não pode ser enviado duas vezes como exemplo.',
+    EXAMPLE_NOT_FOUND: 'Um dos exemplos atuais não existe mais. Feche e abra o tipo de novo.',
+    EXAMPLE_FILE_NOT_FOUND: 'O arquivo deste exemplo não está mais no armazenamento.',
     INVALID_SCORE_RANGE: 'A faixa de score deve ficar entre 0 e 1, com até duas casas decimais e mínimo menor ou igual ao máximo.',
     SCORE_GOALS_MUST_COVER_ALL_STATUSES: 'Informe uma faixa para cada status de score.',
     SCORE_RANGES_MUST_COVER_0_TO_1: 'As faixas devem começar em 0, terminar em 1 e a próxima deve começar 0,01 depois do fim da anterior.',

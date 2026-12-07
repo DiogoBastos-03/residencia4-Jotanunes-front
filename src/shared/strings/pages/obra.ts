@@ -31,26 +31,26 @@ export const obraPage = {
       caption: (empresa: string) => `Formulários enviados por ${empresa}`,
       colunas: { formulario: 'Formulário', versao: 'Versão', situacao: 'Situação', criacao: 'Criação', ultimoEnvio: 'Último envio' },
       versao: (n: string) => `versão ${n}`,
-      expandir: (formulario: string) => `Ver documentos de ${formulario}`,
-      recolher: (formulario: string) => `Ocultar documentos de ${formulario}`,
+      abrir: 'Abrir ficha',
       vazioTitle: 'Nenhum formulário enviado',
       vazioDescription: 'Esta empresa ainda não enviou formulário nesta obra.',
       carregandoMais: 'Carregando mais envios…',
       documentos: {
         caption: (formulario: string) => `Documentos do envio ${formulario}`,
-        colunas: { ultimoEnvio: 'Último envio', validade: 'Validade', situacao: 'Situação', score: 'Score', faixa: 'Faixa', acoes: 'Ações' },
+        colunas: { documento: 'Documento', ultimoEnvio: 'Último envio', validade: 'Validade', situacao: 'Situação', score: 'Score', faixa: 'Faixa', acoes: 'Ações' },
         verArquivo: 'Ver arquivo',
         detalhes: 'Detalhes',
         vazioTitle: 'Nenhum documento neste envio',
         vazioDescription: 'Este formulário ainda não tem documento enviado.',
-        expandir: (quando: string) => `Ver versões do documento enviado em ${quando}`,
-        recolher: (quando: string) => `Ocultar versões do documento enviado em ${quando}`,
+        carregandoNome: 'Carregando…',
+        semNome: 'Documento sem nome no catálogo',
+        expandir: (documento: string) => `Ver versões de ${documento}`,
+        recolher: (documento: string) => `Ocultar versões de ${documento}`,
         versoes: {
-          caption: (quando: string) => `Versões do documento enviado em ${quando}`,
+          caption: (documento: string) => `Versões de ${documento}`,
           colunas: { criadaEm: 'Enviada em', vigente: 'Vigência', situacao: 'Situação', score: 'Score', faixa: 'Faixa', acoes: 'Ações' },
           vigente: 'Vigente',
           historico: 'Histórico',
-          motivo: (motivo: string, pedidoPor: string) => `Motivo: ${motivo} · Pedido por: ${pedidoPor}`,
           vazioTitle: 'Nenhuma versão deste documento',
           vazioDescription: 'O documento existe, mas ainda não tem versão enviada.',
           carregandoMais: 'Carregando mais versões…',
@@ -75,7 +75,7 @@ export const obraPage = {
         decisao: {
           selecionar: 'Selecionar',
           selecionarTodos: 'Selecionar documentos pendentes',
-          selecionarUm: (quando: string) => `Selecionar o documento enviado em ${quando}`,
+          selecionarUm: (documento: string) => `Selecionar ${documento}`,
           selecionados: (n: number) => (n === 1 ? '1 selecionado' : `${n} selecionados`),
           limite: (max: number) => `Dá para decidir até ${max} documentos de uma vez.`,
           aprovar: 'Aprovar',
@@ -106,4 +106,14 @@ export const obraPage = {
       },
     },
   },
+} as const;
+
+/** Documentos de um formulário enviado (/obras/:id/fornecedores/:empresaId/envios/:envioId). */
+export const envioDaObraPage = {
+  titulo: 'Formulário enviado',
+  subtitulo: (fornecedor: string, obra: string) => `${fornecedor} · ${obra}`,
+  voltarObraGenerico: 'Obra',
+  voltarPendencias: 'Pendências',
+  semEnvioTitle: 'Formulário não encontrado',
+  semEnvioDescription: 'Este documento ainda não tem versão enviada, então não há formulário para mostrar.',
 } as const;

@@ -61,11 +61,15 @@ export function PendenciasObraSubtabela({ obraId, obraNome, situacoesAtivas }: P
             rows={itens}
             rowKey={(item) => `${item.fornecedorId}:${item.documentoDefinicaoId}:${item.workflowVersaoId}`}
             density="compact"
-            rowTo={(item) => paths.fornecedor(item.fornecedorId)}
             action={{
-              label: () => t.abrirFornecedor,
-              describe: (item) => item.fornecedorNome,
-              to: (item) => paths.fornecedor(item.fornecedorId),
+              label: () => t.abrirFicha,
+              describe: (item) => `${item.fornecedorNome} — ${item.workflowNome}`,
+              // Sem envio não há documentos a mostrar: a exigência nunca foi enviada.
+              disabled: (item) => item.envioId === null,
+              to: (item) =>
+                item.envioId
+                  ? paths.envioDoDocumento(obraId, item.fornecedorId, item.envioId, { lista: item.workflowNome, de: 'pendencias' })
+                  : paths.pendencias,
             }}
           />
         </div>

@@ -49,11 +49,11 @@ function useAoEntrarNaTela(ativo: boolean, aoEntrar: () => void) {
 
 type VersoesDoDocumentoProps = {
   documentoId: string;
-  enviadoEm: string;
+  documentoNome: string;
 };
 
 /** Histórico do documento, da mais nova para a mais antiga. O scroll pede a página seguinte com o mesmo limite. */
-export function VersoesDoDocumento({ documentoId, enviadoEm }: VersoesDoDocumentoProps) {
+export function VersoesDoDocumento({ documentoId, documentoNome }: VersoesDoDocumentoProps) {
   const infinita = useVersoesDoDocumento(documentoId);
   const itens = infinita.data?.pages.flatMap((pagina) => pagina.itens);
   const resultado = useResultado({
@@ -63,7 +63,6 @@ export function VersoesDoDocumento({ documentoId, enviadoEm }: VersoesDoDocument
     refetch: () => infinita.refetch(),
   });
   const [arquivo, setArquivo] = useState<string | null>(null);
-  const quando = formatDate(enviadoEm, 'dateTime');
 
   const pedirMais = useCallback(() => {
     if (!infinita.hasNextPage || infinita.isFetchingNextPage || infinita.isFetchNextPageError) return;
@@ -113,12 +112,7 @@ export function VersoesDoDocumento({ documentoId, enviadoEm }: VersoesDoDocument
       >
         {(lista) => (
           <Stack gap="sm" className="bg-surface">
-            {lista[0] && (
-              <Text size="support" tone="muted">
-                {v.motivo(lista[0].motivo ?? vazio, lista[0].pedidoPor ?? vazio)}
-              </Text>
-            )}
-            <Table caption={v.caption(quando)} columns={colunas} rows={lista} rowKey={(item) => item.id} density="compact" rowClick={false} />
+            <Table caption={v.caption(documentoNome)} columns={colunas} rows={lista} rowKey={(item) => item.id} density="compact" rowClick={false} />
             {infinita.isFetchingNextPage && (
               <Text size="support" tone="muted" role="status">
                 {v.carregandoMais}

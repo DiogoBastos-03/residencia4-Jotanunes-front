@@ -32,7 +32,7 @@ export type ExigenciaPendenteObra = {
   workflowVersao: number;
   documentoDefinicaoId: string;
   documentoDefinicaoNome: string;
-  /** Envio mais recente do tipo nesta obra. Nulo quando a exigência nunca foi enviada. */
+  /** Documento enviado mais recente do tipo nesta obra (documentSubmissionId, não o formulário). Nulo quando a exigência nunca foi enviada. */
   envioId: string | null;
   situacao: SituacaoPendencia;
   /** Data final do prazo (yyyy-MM-dd): vencimento, limite da postergação ou prazo do vínculo. */

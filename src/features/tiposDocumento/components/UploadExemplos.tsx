@@ -1,14 +1,23 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import { ArrowUpTrayIcon, DocumentIcon, DocumentTextIcon, EyeIcon, XMarkIcon } from '@heroicons/react/24/outline';
-import { MAX_EXEMPLOS } from '@/entities/tipoDocumento';
+import { ArrowUpTrayIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { MAX_EXEMPLOS, useArquivoDoExemplo, type ExemploDefinicao } from '@/entities/tipoDocumento';
+import { ApiError, mensagemDoErro } from '@/shared/api';
 import { cn } from '@/shared/lib';
 import { strings } from '@/shared/strings';
-import { Button, Icon, IconButton, Modal, Text } from '@/shared/ui';
+import { Button, ErrorState, Icon, IconButton, Modal, Skeleton, Text } from '@/shared/ui';
 import { formatarBytes } from '../lib';
 
 const t = strings.drawers.tipoDocumento;
 
+/** Exemplo gravado com o rótulo da tela (o back não devolve o nome do arquivo). */
+export type ExemploExistente = ExemploDefinicao & { nome: string };
+
 type UploadExemplosProps = {
+  /** Tipo em edição: os exemplos gravados abrem pelo arquivo dele na API. */
+  definicaoId?: string;
+  /** Exemplos já gravados que continuam (só na edição). Contam no limite de 10. */
+  existentes?: readonly ExemploExistente[];
+  onRemoverExistente?: (id: string) => void;
   arquivos: File[];
   accept: string;
   desabilitado: boolean;
@@ -18,6 +27,9 @@ type UploadExemplosProps = {
 };
 
 type Preview = 'imagem' | 'pdf' | 'outro';
+
+/** Remoção à espera de confirmação: um exemplo gravado ou um arquivo ainda não enviado. */
+type Remocao = { tipo: 'gravado'; exemplo: ExemploExistente } | { tipo: 'novo'; arquivo: File };
 
 const EXTENSAO_IMAGEM = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg']);
 
@@ -33,12 +45,18 @@ function tipoDePreview(arquivo: File): Preview {
   return 'outro';
 }
 
+function tipoDoBlob(blob: Blob): Preview {
+  if (blob.type === 'application/pdf') return 'pdf';
+  if (blob.type.startsWith('image/')) return 'imagem';
+  return 'outro';
+}
+
 /** Uma URL por arquivo, revogada quando a lista muda ou o componente sai. */
-function useUrlsDeArquivo(arquivos: readonly File[]): ReadonlyMap<File, string> {
-  const [urls, setUrls] = useState<ReadonlyMap<File, string>>(() => new Map());
+function useUrlsDeArquivo(arquivos: readonly Blob[]): ReadonlyMap<Blob, string> {
+  const [urls, setUrls] = useState<ReadonlyMap<Blob, string>>(() => new Map());
 
   useLayoutEffect(() => {
-    const mapa = new Map<File, string>();
+    const mapa = new Map<Blob, string>();
     for (const arquivo of arquivos) mapa.set(arquivo, URL.createObjectURL(arquivo));
     setUrls(mapa);
     return () => {
@@ -49,51 +67,81 @@ function useUrlsDeArquivo(arquivos: readonly File[]): ReadonlyMap<File, string> 
   return urls;
 }
 
-function Miniatura({ arquivo, url }: { arquivo: File; url: string | undefined }) {
-  if (tipoDePreview(arquivo) === 'imagem' && url) {
-    return <img src={url} alt="" draggable={false} className="size-10 flex-none rounded-control object-cover" />;
-  }
-  const icone = tipoDePreview(arquivo) === 'pdf' ? DocumentTextIcon : DocumentIcon;
-  return (
-    <span className="flex size-10 flex-none items-center justify-center rounded-control bg-surface-3 text-ink-3">
-      <Icon icon={icone} size={20} />
-    </span>
-  );
-}
-
-function ConteudoPreview({ arquivo, url }: { arquivo: File; url: string | undefined }) {
-  const tipo = tipoDePreview(arquivo);
+function ConteudoPreview({ nome, tipo, url }: { nome: string; tipo: Preview; url: string | undefined }) {
   if (!url) return null;
   if (tipo === 'imagem') {
-    return <img src={url} alt={arquivo.name} className="mx-auto max-h-[60vh] w-full rounded-control bg-surface-3 object-contain" />;
+    return <img src={url} alt={nome} className="mx-auto max-h-[60vh] w-full rounded-control bg-surface-3 object-contain" />;
   }
   if (tipo === 'pdf') {
-    return <iframe title={arquivo.name} src={url} className="h-[60vh] w-full rounded-control border border-border bg-surface" />;
+    return <iframe title={nome} src={url} className="h-[60vh] w-full rounded-control border border-border bg-surface" />;
   }
+
+  function baixar() {
+    const link = document.createElement('a');
+    link.href = url ?? '';
+    link.download = nome;
+    link.click();
+  }
+
   return (
     <div className="flex flex-col items-start gap-3">
       <Text tone="muted">{t.previewSemSuporte}</Text>
-      <Button onClick={() => window.open(url, '_blank', 'noopener,noreferrer')}>{t.previewAbrir}</Button>
+      <Button onClick={baixar}>{t.previewBaixar}</Button>
     </div>
   );
 }
 
-/** Área de exemplos: clique ou arrastar, lista com miniatura e pré-visualização. */
-export function UploadExemplos({ arquivos, accept, desabilitado, erro, onAdicionar, onRemover }: UploadExemplosProps) {
+/** Exemplo gravado: busca o arquivo na API ao abrir e mostra imagem ou PDF. */
+function PreviewDoExemplo({ definicaoId, exemplo }: { definicaoId: string; exemplo: ExemploExistente }) {
+  const consulta = useArquivoDoExemplo(definicaoId, exemplo.id);
+  const blobs = useMemo(() => (consulta.data ? [consulta.data.blob] : []), [consulta.data]);
+  const urls = useUrlsDeArquivo(blobs);
+  const url = consulta.data ? urls.get(consulta.data.blob) : undefined;
+
+  if (consulta.isPending) {
+    return (
+      <div role="status">
+        <span className="sr-only">{t.previewCarregando}</span>
+        <Skeleton className="h-[60vh] w-full" />
+      </div>
+    );
+  }
+  if (consulta.error) {
+    const indisponivel = consulta.error instanceof ApiError && consulta.error.code === 'STORAGE_UNAVAILABLE';
+    return (
+      <ErrorState
+        framed={false}
+        description={indisponivel ? t.previewIndisponivel : mensagemDoErro(consulta.error)}
+        onRetry={() => void consulta.refetch()}
+      />
+    );
+  }
+  return <ConteudoPreview nome={consulta.data.nomeArquivo} tipo={tipoDoBlob(consulta.data.blob)} url={url} />;
+}
+
+/** Área de exemplos: clique ou arrastar, lista em texto e pré-visualização ao clicar na linha. */
+export function UploadExemplos({ definicaoId = '', existentes = [], onRemoverExistente, arquivos, accept, desabilitado, erro, onAdicionar, onRemover }: UploadExemplosProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const profundidade = useRef(0);
   const erroId = useId();
   const [arrastando, setArrastando] = useState(false);
   const [aberto, setAberto] = useState<File | null>(null);
   const [retido, setRetido] = useState<File | null>(null);
+  const [exemploAberto, setExemploAberto] = useState<ExemploExistente | null>(null);
+  const [remocao, setRemocao] = useState<Remocao | null>(null);
+  // O texto da confirmação fica durante a animação de saída.
+  const [remocaoRetida, setRemocaoRetida] = useState<Remocao | null>(null);
+  if (remocao && remocao !== remocaoRetida) setRemocaoRetida(remocao);
+  const total = existentes.length + arquivos.length;
 
-  const cheio = arquivos.length >= MAX_EXEMPLOS;
+  const cheio = total >= MAX_EXEMPLOS;
   const aceita = !desabilitado && !cheio;
   const visivel = aberto !== null && arquivos.includes(aberto) ? aberto : null;
   if (visivel && visivel !== retido) setRetido(visivel);
   const fontes = useMemo(() => (retido && !arquivos.includes(retido) ? [...arquivos, retido] : arquivos), [arquivos, retido]);
   const urls = useUrlsDeArquivo(fontes);
   const instrucao = arrastando && aceita ? t.soltarArquivo : cheio ? t.limiteExemplos(MAX_EXEMPLOS) : t.arrastarArquivo;
+  const nomeDaRemocao = remocaoRetida ? (remocaoRetida.tipo === 'gravado' ? remocaoRetida.exemplo.nome : remocaoRetida.arquivo.name) : '';
 
   function escolher(lista: FileList | null) {
     onAdicionar(lista);
@@ -105,6 +153,12 @@ export function UploadExemplos({ arquivos, accept, desabilitado, erro, onAdicion
     if (indice < 0) return;
     if (aberto === arquivo) setAberto(null);
     onRemover(indice);
+  }
+
+  function confirmarRemocao() {
+    if (remocao?.tipo === 'gravado') onRemoverExistente?.(remocao.exemplo.id);
+    if (remocao?.tipo === 'novo') remover(remocao.arquivo);
+    setRemocao(null);
   }
 
   function aoEntrar(event: DragEvent<HTMLDivElement>) {
@@ -182,35 +236,56 @@ export function UploadExemplos({ arquivos, accept, desabilitado, erro, onAdicion
             </Text>
           </span>
           <Text as="span" size="label" tone="faint">
-            {t.contadorExemplos(arquivos.length, MAX_EXEMPLOS)}
+            {t.contadorExemplos(total, MAX_EXEMPLOS)}
           </Text>
         </button>
-        {arquivos.length > 0 && (
+        {total > 0 && (
           <ul className="mt-2 flex flex-col gap-1.5">
+            {existentes.map((exemplo) => (
+              <li key={exemplo.id} className="flex items-center gap-2 rounded-control border border-border-strong bg-surface py-1 pl-3 pr-1">
+                <button
+                  type="button"
+                  aria-label={t.visualizarExemplo(exemplo.nome)}
+                  disabled={!definicaoId}
+                  className="focus-ring flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-control text-left"
+                  onClick={() => setExemploAberto(exemplo)}
+                >
+                  <span className="min-w-0 flex-1 truncate text-body text-ink">{exemplo.nome}</span>
+                  <span className="flex-none text-support text-ink-3">{t.exemploGravado}</span>
+                </button>
+                <IconButton
+                  icon={XMarkIcon}
+                  label={t.removerExemplo(exemplo.nome)}
+                  size="sm"
+                  variant="ghost"
+                  disabled={desabilitado}
+                  onClick={() => setRemocao({ tipo: 'gravado', exemplo })}
+                />
+              </li>
+            ))}
             {arquivos.map((arquivo, indice) => (
               <li
                 key={`${arquivo.name}-${arquivo.size}-${arquivo.lastModified}-${indice}`}
-                className="flex items-center gap-2 rounded-control border border-border-strong bg-surface px-2 py-1.5"
+                className="flex items-center gap-2 rounded-control border border-border-strong bg-surface py-1 pl-3 pr-1"
               >
                 <button
                   type="button"
-                  className="focus-ring flex min-w-0 flex-1 items-center gap-2 rounded-control text-left"
+                  aria-label={t.visualizarExemplo(arquivo.name)}
+                  className="focus-ring flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-control text-left"
                   onClick={() => setAberto(arquivo)}
                 >
-                  <Miniatura arquivo={arquivo} url={urls.get(arquivo)} />
                   <span className="min-w-0 flex-1 truncate text-body text-ink" title={arquivo.name}>
                     {arquivo.name}
                   </span>
                   <span className="flex-none text-support text-ink-3">{formatarBytes(arquivo.size)}</span>
                 </button>
-                <IconButton icon={EyeIcon} label={t.visualizarExemplo(arquivo.name)} size="sm" variant="ghost" onClick={() => setAberto(arquivo)} />
                 <IconButton
                   icon={XMarkIcon}
                   label={t.removerExemplo(arquivo.name)}
                   size="sm"
                   variant="ghost"
                   disabled={desabilitado}
-                  onClick={() => remover(arquivo)}
+                  onClick={() => setRemocao({ tipo: 'novo', arquivo })}
                 />
               </li>
             ))}
@@ -232,17 +307,59 @@ export function UploadExemplos({ arquivos, accept, desabilitado, erro, onAdicion
         description={retido ? formatarBytes(retido.size) : undefined}
         footer={
           <>
-            <Button disabled={desabilitado || visivel === null} onClick={() => visivel && remover(visivel)}>
+            <Button onClick={() => setAberto(null)}>{t.previewFechar}</Button>
+            <Button
+              variant="danger"
+              disabled={desabilitado || visivel === null}
+              onClick={() => {
+                if (visivel) setRemocao({ tipo: 'novo', arquivo: visivel });
+                setAberto(null);
+              }}
+            >
               {t.previewRemover}
-            </Button>
-            <Button variant="primary" onClick={() => setAberto(null)}>
-              {t.previewFechar}
             </Button>
           </>
         }
       >
-        {retido && <ConteudoPreview arquivo={retido} url={urls.get(retido)} />}
+        {retido && <ConteudoPreview nome={retido.name} tipo={tipoDePreview(retido)} url={urls.get(retido)} />}
       </Modal>
+      <Modal
+        open={exemploAberto !== null}
+        onClose={() => setExemploAberto(null)}
+        size="lg"
+        title={exemploAberto?.nome ?? ''}
+        footer={
+          <>
+            <Button onClick={() => setExemploAberto(null)}>{t.previewFechar}</Button>
+            <Button
+              variant="danger"
+              disabled={desabilitado || exemploAberto === null}
+              onClick={() => {
+                if (exemploAberto) setRemocao({ tipo: 'gravado', exemplo: exemploAberto });
+                setExemploAberto(null);
+              }}
+            >
+              {t.previewRemover}
+            </Button>
+          </>
+        }
+      >
+        {exemploAberto && definicaoId && <PreviewDoExemplo key={exemploAberto.id} definicaoId={definicaoId} exemplo={exemploAberto} />}
+      </Modal>
+      <Modal
+        open={remocao !== null}
+        onClose={() => setRemocao(null)}
+        title={t.confirmarRemocaoTitulo(nomeDaRemocao)}
+        description={remocaoRetida?.tipo === 'gravado' ? t.confirmarRemocaoGravado : t.confirmarRemocaoNovo}
+        footer={
+          <>
+            <Button onClick={() => setRemocao(null)}>{t.confirmarRemocaoCancelar}</Button>
+            <Button variant="danger" disabled={desabilitado} onClick={confirmarRemocao}>
+              {t.previewRemover}
+            </Button>
+          </>
+        }
+      />
     </fieldset>
   );
 }

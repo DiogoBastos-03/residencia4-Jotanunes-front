@@ -14,6 +14,17 @@ export const paths = {
   envio: (id: string, origem?: Origem) => comOrigem(`/fila/envio/${id}`, origem),
   obras: '/obras',
   obra: (id: string, aba?: string) => (aba ? `/obras/${id}?aba=${aba}` : `/obras/${id}`),
+  /** Documentos de um formulário enviado. `lista` é o nome para o título; `de` diz para onde o voltar leva. */
+  envioDaObra: (obraId: string, empresaId: string, envioId: string, opcoes: { lista?: string; de?: 'pendencias' } = {}) => {
+    const query = new URLSearchParams();
+    if (opcoes.lista) query.set('lista', opcoes.lista);
+    if (opcoes.de) query.set('de', opcoes.de);
+    const busca = query.toString();
+    return `/obras/${obraId}/fornecedores/${empresaId}/envios/${envioId}${busca ? `?${busca}` : ''}`;
+  },
+  /** A mesma página, a partir de um documento enviado (o painel de pendências só tem o id do documento). */
+  envioDoDocumento: (obraId: string, empresaId: string, documentoId: string, opcoes: { lista?: string; de?: 'pendencias' } = {}) =>
+    paths.envioDaObra(obraId, empresaId, documentoId, opcoes).replace('/envios/', '/documentos/'),
   fornecedores: '/fornecedores',
   novoFornecedor: '/fornecedores/novo',
   fornecedor: (id: string, aba?: string) => (aba ? `/fornecedores/${id}?aba=${aba}` : `/fornecedores/${id}`),

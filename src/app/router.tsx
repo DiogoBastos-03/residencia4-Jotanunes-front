@@ -6,6 +6,7 @@ import { EstadosPage } from '@/pages/estados/EstadosPage';
 import { ApiPage } from '@/pages/api/ApiPage';
 import { ObrasPage } from '@/pages/obras/ObrasPage';
 import { ObraPage } from '@/pages/obra/ObraPage';
+import { EnvioDaObraPage } from '@/pages/envio-da-obra/EnvioDaObraPage';
 import { FornecedoresPage } from '@/pages/fornecedores/FornecedoresPage';
 import { FornecedorNovoPage } from '@/pages/fornecedor-novo/FornecedorNovoPage';
 import { FornecedorPage } from '@/pages/fornecedor/FornecedorPage';
@@ -34,6 +35,8 @@ export const router = createBrowserRouter([
       { index: true, element: <VisaoGeralPage /> },
       { path: 'obras', element: <ObrasPage /> },
       { path: 'obras/:id', element: <ObraPage /> },
+      { path: 'obras/:id/fornecedores/:empresaId/envios/:envioId', element: <EnvioDaObraPage /> },
+      { path: 'obras/:id/fornecedores/:empresaId/documentos/:documentoId', element: <EnvioDaObraPage /> },
       { path: 'fornecedores', element: <FornecedoresPage /> },
       { path: 'fornecedores/novo', element: <FornecedorNovoPage /> },
       { path: 'fornecedores/:id', element: <FornecedorPage /> },

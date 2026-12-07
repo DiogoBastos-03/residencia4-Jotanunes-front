@@ -32,6 +32,7 @@ export const queryKeys = {
     /** `obraGlobal` separa o catálogo inteiro (`null`) do filtrado pela barra. */
     lista: (obraGlobal: string | null = null) => ['tiposDocumento', 'lista', obraGlobal] as const,
     detalhe: (id: string) => ['tiposDocumento', 'detalhe', id] as const,
+    arquivoExemplo: (definicaoId: string, exemploId: string) => ['tiposDocumento', 'arquivoExemplo', definicaoId, exemploId] as const,
   },
   formatos: () => ['formatos'] as const,
   statusScore: () => ['statusScore'] as const,
@@ -59,5 +60,6 @@ export const queryKeys = {
     /** O cursor não atravessa documento: outra linha recomeça na primeira página. */
     versoes: (documentoId: string) => ['envios', 'versoes', documentoId] as const,
     arquivo: (versaoId: string) => ['envios', 'arquivo', versaoId] as const,
+    envioDoDocumento: (documentoId: string) => ['envios', 'envioDoDocumento', documentoId] as const,
   },
 } as const;

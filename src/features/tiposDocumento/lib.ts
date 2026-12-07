@@ -71,6 +71,7 @@ const CAMPO_DO_CODIGO: Readonly<Record<string, CampoTipo>> = {
   EXAMPLE_TOO_LARGE: 'exemplos',
   EXAMPLE_FORMAT_NOT_ACCEPTED: 'exemplos',
   DUPLICATED_EXAMPLE: 'exemplos',
+  EXAMPLE_NOT_FOUND: 'exemplos',
   INVALID_SCORE_RANGE: 'faixas',
   SCORE_GOALS_MUST_COVER_ALL_STATUSES: 'faixas',
   SCORE_RANGES_MUST_COVER_0_TO_1: 'faixas',
@@ -109,9 +110,11 @@ function extensao(nome: string): string {
 }
 
 /** Validação local dos exemplos antes do POST (duplicata por conteúdo continua sendo conferida pelo SHA-256 na API). */
-export function erroExemplos(arquivos: readonly File[], tiposAceitos: readonly string[], tamanhoMax: number | null): string | undefined {
-  if (arquivos.length === 0) return codigos.EXAMPLES_REQUIRED;
-  if (arquivos.length > MAX_EXEMPLOS) return codigos.TOO_MANY_EXAMPLES;
+/** `mantidos`: exemplos já gravados que continuam (na edição). O total, com os novos, fica entre 1 e 10. */
+export function erroExemplos(arquivos: readonly File[], tiposAceitos: readonly string[], tamanhoMax: number | null, mantidos = 0): string | undefined {
+  const total = arquivos.length + mantidos;
+  if (total === 0) return codigos.EXAMPLES_REQUIRED;
+  if (total > MAX_EXEMPLOS) return codigos.TOO_MANY_EXAMPLES;
   const tipos = new Set(tiposAceitos.map((t) => t.toLowerCase()));
   const vistos = new Set<string>();
   for (const arquivo of arquivos) {

@@ -7,3 +7,4 @@ export { useResumoCadastro } from './hooks/useResumoCadastro';
 export { ModalVincular } from './components/ModalVincular';
 export { ModalDesvincular, type AlvoDesvinculo } from './components/ModalDesvincular';
 export { ListasDaObra } from './components/ListasDaObra';
+export { DocumentosDoEnvio } from './components/DocumentosDoEnvio';

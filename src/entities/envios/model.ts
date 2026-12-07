@@ -60,6 +60,8 @@ export type AnaliseDocumento = {
 export type DocumentoDoEnvio = {
   id: string;
   envioId: string;
+  /** Tipo de documento. O nome vem do catálogo (/document-definitions): a rota não o traz. */
+  definicaoId: string;
   /** Versão vigente. Null quando o documento ainda não tem arquivo. */
   versaoId: string | null;
   /** Null quando o documento ainda não tem versão. */

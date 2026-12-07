@@ -2,6 +2,7 @@ import { useEffect, useState, type ComponentProps } from 'react';
 import { ChevronDownIcon, ChevronRightIcon, DocumentTextIcon } from '@heroicons/react/24/outline';
 import { LIMITE_DECISOES, type DestinoDecisao } from '@/entities/analise';
 import { useDocumentosDoEnvio, type DocumentoDoEnvio, type SituacaoEnvio } from '@/entities/envios';
+import { useDefinicoesApi } from '@/entities/tipoDocumento';
 import { formatDate, useResultado } from '@/shared/lib';
 import { strings, type StatusKey } from '@/shared/strings';
 import { AsyncContent, Badge, Button, CheckboxBox, EmptyState, Icon, Inline, Mono, SkeletonTable, Stack, Table, Text, type TableColumn } from '@/shared/ui';
@@ -49,6 +50,10 @@ type DocumentosDoEnvioProps = {
 export function DocumentosDoEnvio({ envioId, formularioNome }: DocumentosDoEnvioProps) {
   const consulta = useDocumentosDoEnvio(envioId);
   const query = useResultado(consulta);
+  // O catálogo inteiro, sem a obra da barra: o documento pode ser de um tipo que a obra filtrada não lista.
+  const definicoes = useDefinicoesApi({ semFiltroGlobal: true });
+  const nomes = new Map((definicoes.data?.itens ?? []).map((d) => [d.id, d.nome]));
+  const nomeDe = (item: DocumentoDoEnvio) => nomes.get(item.definicaoId) ?? (definicoes.isPending ? t.carregandoNome : t.semNome);
   const [detalhe, setDetalhe] = useState<DocumentoDoEnvio | null>(null);
   const [arquivo, setArquivo] = useState<string | null>(null);
   const [aberto, setAberto] = useState<string | null>(null);
@@ -119,7 +124,7 @@ export function DocumentosDoEnvio({ envioId, formularioNome }: DocumentosDoEnvio
         const id = versaoPendente(item);
         return (
           <CaixaSelecao
-            label={t.decisao.selecionarUm(formatDate(item.ultimoEnvioEm, 'dateTime'))}
+            label={t.decisao.selecionarUm(nomeDe(item))}
             checked={id !== null && selecionados.has(id)}
             disabled={id === null}
             onChange={() => id && alternar(id)}
@@ -128,28 +133,28 @@ export function DocumentosDoEnvio({ envioId, formularioNome }: DocumentosDoEnvio
       },
     },
     {
-      key: 'ultimoEnvio',
-      header: t.colunas.ultimoEnvio,
+      key: 'documento',
+      header: t.colunas.documento,
       tone: 'strong',
       mobile: 'title',
-      nowrap: true,
       cell: (item) => {
         const linhaAberta = aberto === item.id;
-        const quando = formatDate(item.ultimoEnvioEm, 'dateTime');
+        const nome = nomeDe(item);
         return (
           <button
             type="button"
             aria-expanded={linhaAberta}
-            aria-label={linhaAberta ? t.recolher(quando) : t.expandir(quando)}
+            aria-label={linhaAberta ? t.recolher(nome) : t.expandir(nome)}
             onClick={() => alternarLinha(item.id)}
             className="focus-ring inline-flex max-w-full items-center gap-2 rounded-control text-left font-medium text-ink"
           >
             <Icon icon={linhaAberta ? ChevronDownIcon : ChevronRightIcon} size={16} className="row-affordance" />
-            <Mono>{quando}</Mono>
+            <span className="min-w-0">{nome}</span>
           </button>
         );
       },
     },
+    { key: 'ultimoEnvio', header: t.colunas.ultimoEnvio, nowrap: true, cell: (item) => <Mono>{formatDate(item.ultimoEnvioEm, 'dateTime')}</Mono> },
     { key: 'validade', header: t.colunas.validade, nowrap: true, cell: (item) => <Mono>{item.validade ? formatDate(item.validade, 'dateTime') : vazio}</Mono> },
     { key: 'situacao', header: t.colunas.situacao, mobile: 'badge', cell: (item) => (item.situacao ? <Badge status={STATUS[item.situacao]} /> : vazio) },
     { key: 'score', header: t.colunas.score, nowrap: true, cell: (item) => <Mono>{scoreDe(item)}</Mono> },
@@ -178,7 +183,7 @@ export function DocumentosDoEnvio({ envioId, formularioNome }: DocumentosDoEnvio
         <AsyncContent
           query={query}
           errorVariant="compact"
-          skeleton={<SkeletonTable rows={3} columns={7} />}
+          skeleton={<SkeletonTable rows={3} columns={8} />}
           isEmpty={(itens) => itens.length === 0}
           empty={<EmptyState icon={DocumentTextIcon} title={t.vazioTitle} description={t.vazioDescription} framed={false} className="py-8" />}
         >
@@ -214,7 +219,7 @@ export function DocumentosDoEnvio({ envioId, formularioNome }: DocumentosDoEnvio
                 expanded={{
                   isExpanded: (item) => aberto === item.id,
                   onToggle: (item) => alternarLinha(item.id),
-                  render: (item) => <VersoesDoDocumento documentoId={item.id} enviadoEm={item.ultimoEnvioEm} />,
+                  render: (item) => <VersoesDoDocumento documentoId={item.id} documentoNome={nomeDe(item)} />,
                 }}
               />
             </Stack>

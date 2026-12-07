@@ -36,6 +36,18 @@ export const enviosApi = {
     return paginaVersoesDaApi(pagina);
   },
 
+  /**
+   * Formulário (workflow submission) a que o documento pertence. Não há rota própria: a página de
+   * versões repete o `workflowSubmissionId` em cada item, então basta a primeira. Null sem versão.
+   */
+  async envioDoDocumento(documentoId: string, signal?: AbortSignal): Promise<string | null> {
+    const pagina = await http.json('GET', `${BASE}/document-submissions/${documentoId}/versions`, documentSubmissionVersionPageSchema, {
+      signal,
+      query: { limit: 1 },
+    });
+    return pagina.items[0]?.workflowSubmissionId ?? null;
+  },
+
   /** GET /document-submission-versions/{versaoId}/file. Binário da versão, vigente ou antiga. */
   arquivo(versaoId: string, signal?: AbortSignal): Promise<{ blob: Blob; nomeArquivo: string }> {
     return http.arquivo('GET', `${PREFIXO}/document-submission-versions/${versaoId}/file`, 'documento', { signal });

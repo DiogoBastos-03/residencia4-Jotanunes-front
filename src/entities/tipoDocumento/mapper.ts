@@ -28,7 +28,12 @@ export function definicaoDaApi(dto: DocumentDefinitionListItem): DefinicaoDocume
 }
 
 export function definicaoDetalheDaApi(dto: DocumentDefinitionDetail): DefinicaoDocumentoDetalhe {
-  return { ...definicaoDaApi(dto), criadoEm: momentoDeUtc(dto.createdAt), atualizadoEm: momentoDeUtc(dto.updatedAt) };
+  return {
+    ...definicaoDaApi(dto),
+    criadoEm: momentoDeUtc(dto.createdAt),
+    atualizadoEm: momentoDeUtc(dto.updatedAt),
+    exemplos: dto.examples.map((e) => ({ id: e.documentDefinitionExampleId, hash: e.hash ?? null, previewUrl: e.previewUrl ?? null })),
+  };
 }
 
 export type DadosDefinicao = Omit<DefinicaoDocumento, 'id'>;

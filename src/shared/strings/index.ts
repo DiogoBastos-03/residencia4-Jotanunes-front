@@ -9,7 +9,7 @@ import { analisePage } from './pages/analise';
 import { apiPage } from './pages/api';
 import { estadosPage } from './pages/estados';
 import { obrasPage } from './pages/obras';
-import { obraPage } from './pages/obra';
+import { envioDaObraPage, obraPage } from './pages/obra';
 import { fornecedoresPage, modalBloquear, modalEditarContato, modalEditarFornecedor, modalReenviarAcesso } from './pages/fornecedores';
 import { modalDesvincular, modalVincular } from './pages/vinculo';
 import { fornecedorNovoPage } from './pages/fornecedorNovo';
@@ -59,6 +59,7 @@ export const strings = {
     api: apiPage,
     obras: obrasPage,
     obra: obraPage,
+    envioDaObra: envioDaObraPage,
     fornecedores: fornecedoresPage,
     fornecedorNovo: fornecedorNovoPage,
     fornecedor: fornecedorPage,

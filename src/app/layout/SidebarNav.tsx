@@ -1,5 +1,6 @@
 import { NavLink } from 'react-router';
-import { cn } from '@/shared/lib';
+import { useFiltroObra } from '@/shared/api';
+import { cn, paths } from '@/shared/lib';
 import { strings } from '@/shared/strings';
 import { Icon } from '@/shared/ui';
 import { NAV_ITEMS } from './navItems';
@@ -10,13 +11,17 @@ type SidebarNavProps = {
 };
 
 export function SidebarNav({ onNavigate }: SidebarNavProps) {
+  // Com uma obra no filtro global a listagem só teria ela: o menu já abre a obra.
+  const obraId = useFiltroObra();
+  const destino = (to: string) => (to === paths.obras && obraId ? paths.obra(obraId) : to);
+
   return (
     <nav aria-label={strings.layout.navLabel}>
       <ul className="flex flex-col gap-0.5">
         {NAV_ITEMS.map((item) => (
           <li key={item.to}>
             <NavLink
-              to={item.to}
+              to={destino(item.to)}
               end={item.end}
               onClick={onNavigate}
               className={({ isActive }) =>

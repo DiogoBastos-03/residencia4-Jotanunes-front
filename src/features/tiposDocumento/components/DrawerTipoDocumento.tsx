@@ -7,6 +7,7 @@ import {
   useEditarDefinicao,
   useFormatosApi,
   useStatusScore,
+  useTrocarExemplos,
   type DadosCriacaoDefinicao,
   type DadosDefinicao,
   type DefinicaoDocumento,
@@ -17,7 +18,7 @@ import { formatDate } from '@/shared/lib';
 import { strings } from '@/shared/strings';
 import { AlertBox, Button, Checkbox, ChoiceCard, Drawer, Field, Input, Stack, Text, Textarea, useToast } from '@/shared/ui';
 import { MB, erroExemplos, erroFaixas, errosDaApiTipo, faixasNumericas, gerarFaixas, mbParaBytes, type ErrosTipo, type FaixaForm } from '../lib';
-import { UploadExemplos } from './UploadExemplos';
+import { UploadExemplos, type ExemploExistente } from './UploadExemplos';
 
 const t = strings.drawers.tipoDocumento;
 
@@ -30,10 +31,12 @@ type Form = {
   dias: string;
   formatoIds: number[];
   exemplos: File[];
+  /** Edição: ids dos exemplos gravados que continuam. Null até o detalhe chegar. */
+  mantidos: string[] | null;
   faixas: FaixaForm[];
 };
 
-const VAZIO: Form = { nome: '', descricao: '', tamanhoMb: '', reaproveitavel: false, vence: true, dias: '', formatoIds: [], exemplos: [], faixas: [] };
+const VAZIO: Form = { nome: '', descricao: '', tamanhoMb: '', reaproveitavel: false, vence: true, dias: '', formatoIds: [], exemplos: [], mantidos: null, faixas: [] };
 
 function formDe(d: DefinicaoDocumento): Form {
   return {
@@ -45,11 +48,12 @@ function formDe(d: DefinicaoDocumento): Form {
     dias: d.validadeDias === null ? '' : String(d.validadeDias),
     formatoIds: [...d.formatoIds],
     exemplos: [],
+    mantidos: null,
     faixas: [],
   };
 }
 
-/** Validação local com as mesmas regras do back. Exemplos e faixas só entram na criação. */
+/** Validação local com as mesmas regras do back. Faixas só na criação; exemplos também na edição, depois que os atuais chegam. */
 function validar(f: Form, criando: boolean, regras: RegrasScore | undefined, tiposAceitos: readonly string[]): { erros: ErrosTipo; dados: DadosDefinicao | null; criacao: DadosCriacaoDefinicao | null } {
   const bytes = mbParaBytes(f.tamanhoMb);
   const dias = Number(f.dias);
@@ -59,7 +63,7 @@ function validar(f: Form, criando: boolean, regras: RegrasScore | undefined, tip
     tamanho: bytes !== null && bytes > 0 && bytes <= TAMANHO_MAX_BYTES ? undefined : strings.errosApi.porCampo.tamanho,
     validade: !f.vence || (Number.isInteger(dias) && dias >= 1 && dias <= 9999) ? undefined : strings.errosApi.porCampo.validade,
     formatos: f.formatoIds.length > 0 ? undefined : strings.errosApi.porCampo.formatos,
-    exemplos: criando ? erroExemplos(f.exemplos, tiposAceitos, bytes) : undefined,
+    exemplos: criando ? erroExemplos(f.exemplos, tiposAceitos, bytes) : f.mantidos ? erroExemplos(f.exemplos, tiposAceitos, bytes, f.mantidos.length) : undefined,
     faixas: criando ? erroFaixas(f.faixas, regras) : undefined,
   };
   if (Object.values(erros).some(Boolean) || bytes === null) return { erros, dados: null, criacao: null };
@@ -74,10 +78,14 @@ function validar(f: Form, criando: boolean, regras: RegrasScore | undefined, tip
   return { erros, dados, criacao: criando ? { ...dados, exemplos: f.exemplos, faixas: faixasNumericas(f.faixas) } : null };
 }
 
-/** Criar (POST multipart) ou editar (PATCH só com o que mudou) um tipo de documento. Não há excluir no back. */
+/**
+ * Criar (POST multipart) ou editar um tipo de documento. Na edição, o PATCH leva só o que mudou e,
+ * se os exemplos mudaram, o PUT …/examples vem depois (já com os formatos novos). Não há excluir no back.
+ */
 export function DrawerTipoDocumento({ tipo, open, onClose }: { tipo: DefinicaoDocumento | null; open: boolean; onClose: () => void }) {
   const criar = useCriarDefinicao();
   const editar = useEditarDefinicao();
+  const trocarExemplos = useTrocarExemplos();
   const formatos = useFormatosApi();
   const status = useStatusScore(open && !tipo);
   const detalhe = useDefinicaoDetalhe(open && tipo ? tipo.id : null);
@@ -85,7 +93,8 @@ export function DrawerTipoDocumento({ tipo, open, onClose }: { tipo: DefinicaoDo
   const [form, setForm] = useState<Form>(VAZIO);
   const [erros, setErros] = useState<ErrosTipo>({});
   const [topo, setTopo] = useState<string | null>(null);
-  const enviando = criar.isPending || editar.isPending;
+  const enviando = criar.isPending || editar.isPending || trocarExemplos.isPending;
+  const exemplosAtuais = detalhe.data?.exemplos;
 
   useEffect(() => {
     if (!open) return;
@@ -95,6 +104,16 @@ export function DrawerTipoDocumento({ tipo, open, onClose }: { tipo: DefinicaoDo
     // Só ao abrir.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  useEffect(() => {
+    if (!open || !exemplosAtuais) return;
+    setForm((f) => (f.mantidos ? f : { ...f, mantidos: exemplosAtuais.map((e) => e.id) }));
+  }, [open, exemplosAtuais]);
+
+  // Numerados pela ordem do back, para o rótulo não mudar quando um sai.
+  const existentes: ExemploExistente[] = (exemplosAtuais ?? [])
+    .map((e, i) => ({ ...e, nome: t.exemploAtual(i + 1) }))
+    .filter((e) => form.mantidos?.includes(e.id));
 
   useEffect(() => {
     if (!open || tipo) return;
@@ -116,7 +135,8 @@ export function DrawerTipoDocumento({ tipo, open, onClose }: { tipo: DefinicaoDo
     setForm((f) => {
       const proximos = [...f.exemplos];
       for (const arquivo of lista) {
-        if (proximos.length >= MAX_EXEMPLOS) break;
+        // Os exemplos gravados que continuam também contam no limite.
+        if (proximos.length + (f.mantidos?.length ?? 0) >= MAX_EXEMPLOS) break;
         const repetido = proximos.some((a) => a.name === arquivo.name && a.size === arquivo.size && a.lastModified === arquivo.lastModified);
         if (!repetido) proximos.push(arquivo);
       }
@@ -140,7 +160,10 @@ export function DrawerTipoDocumento({ tipo, open, onClose }: { tipo: DefinicaoDo
     try {
       if (tipo) {
         const mudou = await editar.mutateAsync({ atual: tipo, dados });
-        showToast(mudou ? t.toastEditado(dados.nome.trim()) : t.semMudanca);
+        const mantidos = form.mantidos;
+        const exemplosMudaram = mantidos !== null && (form.exemplos.length > 0 || mantidos.length !== (exemplosAtuais?.length ?? 0));
+        if (exemplosMudaram) await trocarExemplos.mutateAsync({ id: tipo.id, manter: mantidos, novos: form.exemplos });
+        showToast(mudou || exemplosMudaram ? t.toastEditado(dados.nome.trim()) : t.semMudanca);
       } else if (criacao) {
         await criar.mutateAsync(criacao);
         showToast(t.toastNovo(dados.nome.trim()));
@@ -216,8 +239,15 @@ export function DrawerTipoDocumento({ tipo, open, onClose }: { tipo: DefinicaoDo
           </div>
           {erros.formatos && <p role="alert" className="mt-1.5 text-support text-danger">{erros.formatos}</p>}
         </fieldset>
-        {!tipo && (
+        {tipo && !form.mantidos ? (
+          <Text size="support" tone="muted" role="status">
+            {detalhe.isError ? mensagemDoErro(detalhe.error) : t.carregandoExemplos}
+          </Text>
+        ) : (
           <UploadExemplos
+            definicaoId={tipo?.id}
+            existentes={existentes}
+            onRemoverExistente={(id) => mudar({ mantidos: (form.mantidos ?? []).filter((x) => x !== id) }, 'exemplos')}
             arquivos={form.exemplos}
             accept={accept}
             desabilitado={enviando}

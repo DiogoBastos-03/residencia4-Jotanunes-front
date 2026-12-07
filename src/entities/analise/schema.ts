@@ -12,15 +12,17 @@ export type DocumentDecisionStatus = z.infer<typeof documentDecisionStatusSchema
 
 export const analyzeDocumentFailureSchema = z.object({
   documentSubmissionVersionId: guid,
-  code: z.string(),
-  message: z.string(),
+  code: z.string().nullish().transform((v) => v ?? ''),
+  message: z.string().nullish().transform((v) => v ?? ''),
 });
 
 export const analyzeDocumentOutputSchema = z.object({
   approvedCount: z.number().int().nonnegative(),
   rejectedCount: z.number().int().nonnegative(),
-  revisionRequiredCount: z.number().int().nonnegative(),
-  failures: z.array(analyzeDocumentFailureSchema),
+  /** A API local ainda não tem a revisão: o campo não vem e conta 0. */
+  revisionRequiredCount: z.number().int().nonnegative().optional().default(0),
+  /** O Swagger declara anulável. */
+  failures: z.array(analyzeDocumentFailureSchema).nullish().transform((v) => v ?? []),
 });
 export type AnalyzeDocumentOutput = z.infer<typeof analyzeDocumentOutputSchema>;
 

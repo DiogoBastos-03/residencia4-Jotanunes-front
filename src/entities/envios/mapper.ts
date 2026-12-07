@@ -75,6 +75,7 @@ function documentoDaApi(item: DocumentSubmissionDetail): DocumentoDoEnvio {
   return {
     id: item.documentSubmissionId,
     envioId: item.workflowSubmissionId,
+    definicaoId: item.documentDefinitionId,
     versaoId: item.version?.documentSubmissionVersionId ?? null,
     situacao: item.version ? SITUACAO_DA_API[item.version.status] : null,
     ultimoEnvioEm: momentoDeUtc(item.lastSendAt),

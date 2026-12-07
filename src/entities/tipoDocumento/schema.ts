@@ -51,7 +51,19 @@ export type DocumentDefinitionListItem = z.infer<typeof documentDefinitionListIt
 export const documentDefinitionPageSchema = paginaSchema(documentDefinitionListItemSchema);
 export type DocumentDefinitionPage = z.infer<typeof documentDefinitionPageSchema>;
 
-export const documentDefinitionDetailSchema = z.object({ ...documentDefinitionBase, createdAt: dataHoraUtc, updatedAt: dataHoraUtc });
+export const documentDefinitionExampleSchema = z.object({
+  documentDefinitionExampleId: guid,
+  hash: z.string().nullish(),
+  /** Link para abrir o arquivo. Pode faltar. */
+  previewUrl: z.string().nullish(),
+});
+
+export const documentDefinitionDetailSchema = z.object({
+  ...documentDefinitionBase,
+  createdAt: dataHoraUtc,
+  updatedAt: dataHoraUtc,
+  examples: z.array(documentDefinitionExampleSchema).nullish().transform((v) => v ?? []),
+});
 export type DocumentDefinitionDetail = z.infer<typeof documentDefinitionDetailSchema>;
 
 export const createDocumentDefinitionResponseSchema = z.object({ documentDefinitionId: guid });

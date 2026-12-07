@@ -22,7 +22,7 @@ export const pendenciasPage = {
       prazo: 'Prazo',
     },
     versao: (n: string) => `v${n}`,
-    abrirFornecedor: 'Abrir ficha',
+    abrirFicha: 'Abrir ficha',
     vazioTitle: 'Nenhuma exigência nesta situação',
     vazioDescription: 'Esta obra não tem exigências vigentes nas situações selecionadas.',
     vazioSemFiltroTitle: 'Nenhuma exigência em aberto',

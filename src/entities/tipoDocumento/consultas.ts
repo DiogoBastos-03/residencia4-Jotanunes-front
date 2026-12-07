@@ -38,6 +38,16 @@ export function useDefinicaoDetalhe(id: string | null) {
   });
 }
 
+/** Arquivo de um exemplo gravado. Só busca com o modal aberto; o blob sai do cache quando ele fecha. */
+export function useArquivoDoExemplo(definicaoId: string, exemploId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.tiposDocumento.arquivoExemplo(definicaoId, exemploId ?? ''),
+    queryFn: ({ signal }) => tipoDocumentoApi.arquivoExemplo(definicaoId, exemploId ?? '', signal),
+    enabled: definicaoId.length > 0 && exemploId !== null && exemploId.length > 0,
+    gcTime: 0,
+  });
+}
+
 function useInvalidar() {
   const queryClient = useQueryClient();
   return () => queryClient.invalidateQueries({ queryKey: queryKeys.tiposDocumento.todos });
@@ -46,6 +56,14 @@ function useInvalidar() {
 export function useCriarDefinicao() {
   const invalidar = useInvalidar();
   return useMutation({ mutationFn: (dados: DadosCriacaoDefinicao) => tipoDocumentoApi.criar(dados), onSuccess: () => invalidar() });
+}
+
+export function useTrocarExemplos() {
+  const invalidar = useInvalidar();
+  return useMutation({
+    mutationFn: ({ id, manter, novos }: { id: string; manter: readonly string[]; novos: readonly File[] }) => tipoDocumentoApi.trocarExemplos(id, manter, novos),
+    onSuccess: () => invalidar(),
+  });
 }
 
 export function useEditarDefinicao() {

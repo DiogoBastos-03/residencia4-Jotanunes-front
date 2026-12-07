@@ -16,7 +16,10 @@ export type DefinicaoDocumento = {
   formatoIds: number[];
 };
 
-export type DefinicaoDocumentoDetalhe = DefinicaoDocumento & { criadoEm: IsoDate; atualizadoEm: IsoDate };
+/** Documento de exemplo já gravado. O back não devolve o nome do arquivo. */
+export type ExemploDefinicao = { id: string; hash: string | null; previewUrl: string | null };
+
+export type DefinicaoDocumentoDetalhe = DefinicaoDocumento & { criadoEm: IsoDate; atualizadoEm: IsoDate; exemplos: ExemploDefinicao[] };
 
 /** Limite do back (RNF03): 20 MB. */
 export const TAMANHO_MAX_BYTES = 20 * 1024 * 1024;

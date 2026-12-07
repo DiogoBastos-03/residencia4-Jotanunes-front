@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BuildingOffice2Icon, PlusIcon } from '@heroicons/react/24/outline';
-import { useParams } from 'react-router';
+import { useNavigate, useParams } from 'react-router';
 import { useFornecedoresApi } from '@/entities/fornecedor';
 import { FornecedoresDaObra, ListasDaObra, ModalDesvincular, ModalVincular, useObra, type AlvoDesvinculo } from '@/features/obras';
+import { useFiltroObra } from '@/shared/api';
 import { paths, useDocumentTitle } from '@/shared/lib';
 import { strings } from '@/shared/strings';
 import { AsyncContent, Button, ButtonLink, EmptyState, PageHeader, Stack } from '@/shared/ui';
@@ -18,6 +19,16 @@ export function ObraPage() {
   const [vinculando, setVinculando] = useState(false);
   const [desvinculando, setDesvinculando] = useState<AlvoDesvinculo | null>(null);
   useDocumentTitle(query.data?.obra.nome ?? strings.pages.obras.title);
+
+  // Trocar a obra no filtro do header troca a ficha aberta. Só reage à troca: abrir outra obra por link não é desfeito.
+  const navigate = useNavigate();
+  const filtroObra = useFiltroObra();
+  const filtroAnterior = useRef(filtroObra);
+  useEffect(() => {
+    if (filtroObra === filtroAnterior.current) return;
+    filtroAnterior.current = filtroObra;
+    if (filtroObra && filtroObra !== id) navigate(paths.obra(filtroObra), { replace: true });
+  }, [filtroObra, id, navigate]);
 
   return (
     <AsyncContent
@@ -42,7 +53,8 @@ export function ObraPage() {
           <Stack>
             <PageHeader
               level="subpage"
-              back={{ to: paths.obras, label: t.voltar }}
+              // Com obra no filtro a listagem só teria esta: não há para onde voltar.
+              back={filtroObra ? undefined : { to: paths.obras, label: t.voltar }}
               title={ficha.obra.nome}
               actions={
                 <Button variant="primary" icon={PlusIcon} onClick={() => setVinculando(true)}>
